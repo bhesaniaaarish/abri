@@ -1,0 +1,116 @@
+{
+ "actors": [
+  {
+   "id": "payer",
+   "name": "Payer app",
+   "role": "seals the OTP",
+   "icon": "MdSmartphone",
+   "tone": "a1"
+  },
+  {
+   "id": "switch",
+   "name": "Payment switch",
+   "role": "re-wraps; body stays sealed",
+   "icon": "MdHub",
+   "tone": "a3"
+  },
+  {
+   "id": "bank",
+   "name": "Beneficiary bank",
+   "role": "opens and verifies",
+   "icon": "MdAccountBalance",
+   "tone": "a2"
+  },
+  {
+   "id": "core",
+   "name": "OTP verifier",
+   "role": "bank core or HSM",
+   "icon": "MdVerifiedUser",
+   "tone": "navy"
+  }
+ ],
+ "phases": [
+  {
+   "label": "Hop 1",
+   "from": 1,
+   "to": 2
+  },
+  {
+   "label": "Switch",
+   "from": 3,
+   "to": 5
+  },
+  {
+   "label": "Hop 2",
+   "from": 6,
+   "to": 10
+  }
+ ],
+ "steps": [
+  {
+   "from": "payer",
+   "to": "payer",
+   "kind": "self",
+   "label": "Seal OTP under intent payment-otp",
+   "sub": "fresh data key pair D, masked with a pad shared with the bank; body under AES-256-GCM inside ChaCha20-Poly1305"
+  },
+  {
+   "from": "payer",
+   "to": "switch",
+   "kind": "req",
+   "label": "Envelope: header, wrap for the switch, sealed body",
+   "sub": "wrap woven from ML-KEM-768 and DHKEM(P-384)"
+  },
+  {
+   "from": "switch",
+   "to": "switch",
+   "kind": "self",
+   "label": "Unwrap the masked payload mu",
+   "sub": "the body stays sealed"
+  },
+  {
+   "from": "switch",
+   "to": "switch",
+   "kind": "self",
+   "label": "Re-wrap mu for the beneficiary bank",
+   "sub": "new wrap set bound to the unchanged body digest"
+  },
+  {
+   "from": "switch",
+   "to": "switch",
+   "kind": "self",
+   "label": "Erase mu"
+  },
+  {
+   "from": "switch",
+   "to": "bank",
+   "kind": "req",
+   "label": "Envelope: same header and body, new wrap"
+  },
+  {
+   "from": "bank",
+   "to": "bank",
+   "kind": "self",
+   "label": "Pinned open",
+   "sub": "expected intent, body digest and key commitment, then decrypt"
+  },
+  {
+   "from": "bank",
+   "to": "core",
+   "kind": "req",
+   "label": "Verify OTP"
+  },
+  {
+   "from": "core",
+   "to": "bank",
+   "kind": "resp",
+   "label": "Valid or refused"
+  },
+  {
+   "from": "bank",
+   "to": "switch",
+   "kind": "resp",
+   "label": "Result"
+  }
+ ]
+}

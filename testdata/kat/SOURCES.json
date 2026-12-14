@@ -1,0 +1,57 @@
+{
+ "note": "Vendored known-answer files. Upstream files are byte-for-byte copies; check with python3 -I scripts/kat_extract.py check.",
+ "files": [
+  {
+   "file": "acvp_kmac256_internalProjection.json",
+   "source": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/master/gen-val/json-files/KMAC-256-1.0/internalProjection.json",
+   "fetched": "2026-12-13",
+   "modified": false,
+   "tests": "crates/abri-core/src/dual/kat_tests.rs",
+   "sha256": "3c64e79297096cca5e69162be42af8d54e51681001335ee4ecfd10c6f05cf922"
+  },
+  {
+   "file": "acvp_lms_sigver_internalProjection.json",
+   "source": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/master/gen-val/json-files/LMS-sigVer-1.0/internalProjection.json",
+   "fetched": "2026-12-13",
+   "modified": false,
+   "tests": "crates/abri-sig/tests/lms_vectors.rs",
+   "sha256": "298bf08f3dab576483b731dc58a4feab18b93e1e741bc6192133285962cf77dd"
+  },
+  {
+   "file": "wycheproof_hmac_sha512_test.json",
+   "source": "https://raw.githubusercontent.com/C2SP/wycheproof/main/testvectors_v1/hmac_sha512_test.json",
+   "fetched": "2026-12-13",
+   "modified": false,
+   "tests": "crates/abri-core/src/dual/kat_tests.rs",
+   "sha256": "b6c90477bdb4a6fc8ee3d1f7b2c0b69a8dfffab34718abaa6cabd71cc2ba1207"
+  },
+  {
+   "file": "rfc4231_hmac_sha512.json",
+   "source": "https://www.rfc-editor.org/rfc/rfc4231.txt",
+   "source_sha256": "72178527ce93500e730bc8eb182b857e583096d652b64ece0879c52ba1df973b",
+   "fetched": "2026-12-13",
+   "modified": true,
+   "generator": "python3 -I scripts/kat_extract.py rfc DIR",
+   "tests": "crates/abri-core/src/dual/kat_tests.rs",
+   "sha256": "ff26ba57326c3bea35388580a09088c9429e826ece79613f3480c7131e3b074d"
+  },
+  {
+   "file": "rfc8554_lms.json",
+   "source": "https://www.rfc-editor.org/rfc/rfc8554.txt",
+   "source_sha256": "d5bfdbd457dfe7bc5f67cc1f62482999c2f55bf8033f2af56da323f2ffc2c055",
+   "fetched": "2026-12-13",
+   "modified": true,
+   "generator": "python3 -I scripts/kat_extract.py rfc DIR",
+   "tests": "crates/abri-sig/tests/lms_vectors.rs",
+   "sha256": "41266d4121e35b8125c8baa2a4d6868fe7cb8f4464388584c6c9fd547e39cb12"
+  },
+  {
+   "file": "abri-dual-v1.json",
+   "source": "generated once by crates/abri-core/tests/abri_dual_kat.rs (ABRI_REGEN_KAT=1)",
+   "fetched": "2026-12-13",
+   "modified": false,
+   "tests": "crates/abri-core/tests/abri_dual_kat.rs",
+   "sha256": "948218a087c2873d2b8982fe5a92a721c5bc74eb1b75f635691d1b7160e3c9af"
+  }
+ ]
+}

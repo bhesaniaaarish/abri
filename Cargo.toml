@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+
+[workspace]
+resolver = "2"
+members = [
+  "crates/abri-core", "crates/abri-strands", "crates/abri-sig", "crates/abri-envelope",
+  "crates/abri-kel", "crates/abri-policy", "crates/abri-canary", "crates/abri-ops",
+  "crates/abri", "crates/abri-cli", "crates/abri-ffi",
+]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/bhesaniaaarish/abri"
+homepage = "https://github.com/bhesaniaaarish/abri"
+readme = "README.md"
+keywords = ["cryptography", "post-quantum", "encryption", "signatures", "hybrid"]
+categories = ["cryptography"]
+authors = ["Aarish Bhesania"]
+publish = false
+# Locked dependencies need 1.89 (aes, keccak, frodo-kem-rs) and the workspace uses
+# usize::is_multiple_of (stable in 1.91). CI checks this exact version.
+rust-version = "1.91"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Debug and test builds are optimized so the CI test run (dev profile) finishes
+# in minutes: generic post-quantum code is monomorphized into workspace crates,
+# so they need optimization as well as their dependencies. Debug assertions and
+# overflow checks stay on.
+[profile.dev]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3

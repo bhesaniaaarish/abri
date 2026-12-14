@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Aarish Bhesania
+fn production() {}
+#[cfg(test)]
+fn helper() -> &'static [u8] {
+    b"ABRI-INSIDE-TEST-ITEM-v1"
+}
+const ROGUE_AFTER_TEST_ITEM: &[u8] = b"ABRI-ROGUE-v1";
+const FORMATTED: String = format!("ABRI-ROGUE-{}", 1);
+const MULTILINE: &str = "ABRI-ROGUE-MULTI\
+    -LINE";
+const RAW: &str = r#"ABRI-ROGUE-RAW"#;

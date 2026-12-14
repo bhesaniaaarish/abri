@@ -1,0 +1,15 @@
+Authors of Abri.
+
+Creator and maintainer:
+  Aarish Bhesania <https://github.com/bhesaniaaarish>
+
+Contributors:
+  Every person whose contribution is merged is credited in CONTRIBUTORS.md,
+  automatically, by the credit-contributors workflow (.github/workflows/credit.yml).
+
+Upstream work:
+  The open-source libraries and the research this project builds on are credited in
+  ACKNOWLEDGEMENTS.md and in the references of docs/WHITEPAPER.md.
+
+Copyright 2026 Aarish Bhesania and the contributors. Licensed under the Apache License,
+Version 2.0 (see LICENSE and NOTICE).

@@ -1,0 +1,26 @@
+[package]
+description = "Libcrux KMAC implementation"
+name = "libcrux-kmac"
+readme = "Readme.md"
+version = "0.0.3"
+
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+path = "src/kmac.rs"
+
+[dependencies]
+libcrux-sha3.workspace = true
+
+[target.'cfg(hax)'.dependencies]
+hax-lib.workspace = true
+
+[dev-dependencies]
+libcrux-kats = { workspace = true, features = ["kmac"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(hax)'] }

@@ -1,0 +1,114 @@
+[package]
+authors = ["Michael Lodder <redmike7@gmail.com>"]
+categories = ["cryptography"]
+description = "A pure rust implementation of FrodoKEM and eFrodoKEM"
+documentation = "https://docs.rs/frodo-kem-rs"
+edition = "2024"
+exclude = ["tests/**", "benches/**", "examples/**", ".github/**"]
+homepage = "https://crates.io/crates/frodo-kem-rs"
+keywords = ["post", "quantum", "kem"]
+license = "Apache-2.0 OR MIT"
+name = "frodo-kem-rs"
+readme = "README.md"
+repository = "https://github.com/mikelodder7/frodoKem"
+rust-version = "1.89"
+version = "0.10.0"
+
+[features]
+default = [
+    "frodo",
+    "efrodo",
+    "serde",
+]
+hazmat = []
+efrodo = [
+    "efrodo640aes",
+    "efrodo640shake",
+    "efrodo976aes",
+    "efrodo976shake",
+    "efrodo1344aes",
+    "efrodo1344shake",
+]
+frodo = [
+    "frodo640aes",
+    "frodo640shake",
+    "frodo976aes",
+    "frodo976shake",
+    "frodo1344aes",
+    "frodo1344shake",
+]
+efrodo640aes = ["dep:aes"]
+frodo640aes = ["dep:aes"]
+efrodo640shake = []
+frodo640shake = []
+efrodo976aes = ["dep:aes"]
+frodo976aes = ["dep:aes"]
+efrodo976shake = []
+frodo976shake = []
+efrodo1344aes = ["dep:aes"]
+frodo1344aes = ["dep:aes"]
+efrodo1344shake = []
+frodo1344shake = []
+openssl = ["openssl-aes", "openssl-shake"]
+openssl-aes = ["dep:openssl-sys"]
+openssl-shake = ["dep:openssl-sys"]
+serde = ["dep:hex", "dep:serde", "dep:serdect"]
+
+[dependencies]
+aes = { version = "0.9", optional = true }
+ctutils = "0.4"
+hex = { version = "0.4", optional = true }
+hybrid-array = { version = "0.4.13", features = ["extra-sizes"] }
+kem = "0.3"
+openssl-sys = { version = "0.9.106", optional = true }
+rand_core = "0.10"
+serde = { version = "1.0", features = ["derive"], optional = true }
+serdect = { version = "0.4", optional = true }
+shake = { version = "0.1", features = ["zeroize"] }
+thiserror = "2.0"
+
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+zeroize = { version = "1", features = ["aarch64"] }
+
+[target.'cfg(any(target_arch = "x86_64", target_arch = "x86"))'.dependencies]
+zeroize = { version = "1", features = ["simd"] }
+
+[target.'cfg(not(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")))'.dependencies]
+zeroize = "1"
+
+[dev-dependencies]
+aes = "0.9"
+criterion = "0.8"
+hex = "0.4"
+hybrid-array = "0.4"
+postcard = { version = "1.0", features = ["use-std"] }
+rand = { version = "0.10", features = ["sys_rng"] }
+rand_chacha = "0.10"
+rstest = "0.29"
+safe-oqs = { version = "0.10", default-features = false, features = ["frodokem"] }
+serde_bare = "0.5"
+serde_cbor = "0.11"
+serde_json = "1.0"
+serde_yaml = "0.9"
+toml = "1.1.0"
+
+[package.metadata.docs.rs]
+features = [
+    "frodo",
+    "efrodo",
+    "openssl",
+    "serde",
+]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[[bench]]
+name = "safe-oqs"
+harness = false
+path = "benches/safe_oqs.rs"
+required-features = ["efrodo"]
+
+[[bench]]
+name = "frodo"
+harness = false
+path = "benches/frodo.rs"
+required-features = ["frodo"]

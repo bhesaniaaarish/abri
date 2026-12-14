@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+#
+# Credits contributors automatically. When a pull request is merged, its author is added
+# to CONTRIBUTORS.md with the pull request number, title and date. The job checks out the
+# base branch only and never runs code from the pull request, so it is safe to run with
+# write access.
+
+name: credit-contributors
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: write
+
+# Two merges close together must not race on the same file.
+concurrency:
+  group: credit
+  cancel-in-progress: false
+
+jobs:
+  credit:
+    if: github.event.pull_request.merged == true && !endsWith(github.event.pull_request.user.login, '[bot]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+      - name: Add the contributor to CONTRIBUTORS.md
+        env:
+          LOGIN: ${{ github.event.pull_request.user.login }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          MERGED_AT: ${{ github.event.pull_request.merged_at }}
+        run: python3 scripts/credit_contributor.py
+      - name: Commit the credit
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+          LOGIN: ${{ github.event.pull_request.user.login }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name "credit-bot"
+          git config user.email "credit-bot@users.noreply.github.com"
+          git commit -am "Credit @${LOGIN} for #${NUMBER}"
+          # Retry on a race with another push. If the branch is protected and the bot may
+          # not push, allow the bot in the branch protection rules (bypass list); the
+          # job then fails visibly instead of losing the credit silently.
+          for attempt in 1 2 3; do
+            git pull --rebase origin "$BASE" && git push origin "HEAD:$BASE" && exit 0
+            sleep $((attempt * 5))
+          done
+          echo "could not push the credit for #${NUMBER}" >&2
+          exit 1

@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+#
+# Nightly fuzzing. Each target in fuzz/ runs for a short, fixed time from the seed corpus in
+# fuzz/corpus/<target>; a crash fails the job and uploads the reproducer. The fuzz crate is its
+# own workspace and is not built by the main CI.
+
+name: fuzz
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per target
+        default: "300"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  typecheck:
+    name: Fuzz targets type-check on stable
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Check
+        run: cargo check --manifest-path fuzz/Cargo.toml --bins --locked
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [dual_prf_differential, lms_verify, parse_record, parse_header, stream_trailer]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install nightly Rust and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install cargo-fuzz --locked
+      - name: Fuzz
+        run: |
+          mkdir -p "fuzz/run/${{ matrix.target }}"
+          cargo +nightly fuzz run "${{ matrix.target }}" \
+            "fuzz/run/${{ matrix.target }}" "fuzz/corpus/${{ matrix.target }}" -- \
+            -max_total_time="${{ github.event.inputs.seconds || '300' }}" -max_len=65536 -rss_limit_mb=4096
+      - name: Upload crash reproducers
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}

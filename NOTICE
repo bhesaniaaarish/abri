@@ -1,0 +1,6 @@
+Abri (break-survivable cryptography)
+Copyright 2026 Aarish Bhesania
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It includes third-party open-source crates, each under its own license, listed in
+vendor/ and in Cargo.lock.

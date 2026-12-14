@@ -1,0 +1,11 @@
+# Build output of this workspace only (anchored, so vendored crates with a src/target/
+# directory, such as cc, are never excluded).
+/target/
+*.swp
+.DS_Store
+# Vendored sources must be committed exactly as `cargo vendor` writes them.
+!vendor/**
+
+# Python bytecode
+__pycache__/
+*.pyc

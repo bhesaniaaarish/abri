@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+#
+# cargo-deny policy, run by .github/workflows/assurance.yml: licences, advisories, bans and
+# sources of every dependency in Cargo.lock.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "Apache-2.0",
+  "MIT",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+  # No networking stack may enter the dependency tree (see scripts/check_policy.py).
+  { name = "reqwest" },
+  { name = "hyper" },
+  { name = "ureq" },
+  { name = "socket2" },
+  { name = "mio" },
+  { name = "tokio" },
+  { name = "curl" },
+  # The project's cryptography does not use OpenSSL or ring.
+  { name = "openssl-sys" },
+  { name = "ring" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

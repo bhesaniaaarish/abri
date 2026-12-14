@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+#
+# Continuous integration. Every build and test runs offline against the vendored
+# dependencies in vendor/ (written by `cargo vendor --locked vendor`, with the source
+# replacement in .cargo/config.toml), and the Linux test run executes inside a network
+# namespace with no network at all. A strace check proves that the command line tool
+# makes no network system call.
+#
+# Cold builds take 25 to 60 minutes on a two core runner, so the jobs have generous
+# timeouts and cache the build output.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_OFFLINE: "true"
+  RUSTFLAGS: -D warnings
+
+jobs:
+  policy:
+    name: Repository policy checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Policy (networking, unsafe, headers, dashes, gitignore)
+        run: python3 scripts/check_policy.py
+      - name: Domain-separation labels only in the core registry
+        run: python3 scripts/check_labels.py all
+      - name: Bounds register matches the source
+        run: python3 scripts/check_bounds.py
+      - name: C ABI signature digest
+        run: python3 scripts/abi_hash.py --check
+      - name: Self-tests of the scripts (credit table, label scanner)
+        run: python3 scripts/test_scripts.py
+      - name: ACKNOWLEDGEMENTS.md matches its generator
+        run: python3 scripts/acknowledgements.py --check
+
+  vendor-complete:
+    name: Vendored sources are complete and exact
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build with an empty registry cache (offline)
+        run: |
+          rm -rf "${CARGO_HOME:-$HOME/.cargo}/registry"
+          cargo build --workspace --offline --locked
+      - name: vendor/ equals the output of cargo vendor (needs the network, only here)
+        run: |
+          cargo vendor --locked --config 'net.offline=false' /tmp/vendor-check > /tmp/vendor-config.toml
+          diff -r vendor /tmp/vendor-check
+          diff <(grep -v '^$' .cargo/config.toml) <(grep -v '^$' /tmp/vendor-config.toml)
+        env:
+          CARGO_NET_OFFLINE: "false"
+
+  test-no-network:
+    name: Build and test offline, no network (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ABRI_REQUIRE_C_TEST: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - name: Cache build output
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: linux-${{ hashFiles('Cargo.lock', 'rust-toolchain*') }}-${{ github.sha }}
+          restore-keys: linux-${{ hashFiles('Cargo.lock', 'rust-toolchain*') }}-
+      - name: Build tests offline from vendored sources
+        run: cargo test --workspace --all-features --offline --locked --no-run
+      - name: Test with the network removed
+        run: |
+          # sudo resets the environment, so the flags that Cargo fingerprints are passed
+          # explicitly: the tests reuse the build above instead of compiling again.
+          sudo unshare --net -- sudo -u "$(id -un)" env \
+            "PATH=$PATH" "HOME=$HOME" "RUSTFLAGS=$RUSTFLAGS" \
+            "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" "CARGO_NET_OFFLINE=true" \
+            "ABRI_REQUIRE_C_TEST=$ABRI_REQUIRE_C_TEST" \
+            cargo test --workspace --all-features --offline --locked
+      - name: No network system call in the command line tool
+        run: |
+          sudo apt-get install -y strace
+          cargo build --offline --locked -p abri-cli
+          strace -f -e trace=network -o /tmp/net.txt target/debug/abri selftest
+          if grep -E 'socket|connect|bind|sendto' /tmp/net.txt; then echo "network call found"; exit 1; fi
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features --offline --locked -- -D warnings
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Documentation
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --offline --locked
+
+  msrv:
+    name: Minimum supported Rust version (1.91)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.91
+        run: rustup toolchain install 1.91 --profile minimal && rustup default 1.91
+      - name: Check
+        run: cargo check --workspace --all-features --locked --offline
+
+  cross-platform:
+    name: Build and test offline (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Test offline
+        run: cargo test --workspace --all-features --offline --locked
+
+  redteam:
+    name: Red team (release) and mutation matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Cache build output
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: redteam-${{ hashFiles('Cargo.lock', 'rust-toolchain*') }}-${{ github.sha }}
+          restore-keys: redteam-${{ hashFiles('Cargo.lock', 'rust-toolchain*') }}-
+      - name: Build the command line tool in release
+        run: cargo build --release -p abri-cli --offline --locked
+      - name: Live attacks against the real code (fails on any unexpected row)
+        run: target/release/abri redteam
+      - name: Mutants cannot be built in release
+        run: |
+          if cargo check -p abri-core --features mutants --release --offline --locked; then
+            echo "mutants compiled in release"; exit 1
+          fi
+      - name: Mutation matrix (the red team wins against each mutant)
+        run: cargo test -p abri-cli --features mutants --offline --locked mutation_matrix
+      - name: Every reference in ATTACKS-TESTED.md resolves
+        run: python3 scripts/check_attacks.py

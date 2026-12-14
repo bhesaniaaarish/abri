@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Aarish Bhesania
+
+//! Compiles the C example with `cc` and runs it against the built static library. When no C
+//! compiler is on PATH, or the static library has not been built, the test prints a skip note,
+//! unless the environment variable `ABRI_REQUIRE_C_TEST` is set (as it is on the Linux CI job),
+//! in which case a skip is a failure.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Skips the test, or fails it when `ABRI_REQUIRE_C_TEST` is set.
+fn skip(why: &str) {
+    assert!(
+        std::env::var_os("ABRI_REQUIRE_C_TEST").is_none(),
+        "the C test is required but was skipped: {why}"
+    );
+    eprintln!("SKIP: {why}");
+}
+
+fn on_path(tool: &str) -> bool {
+    Command::new(tool)
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Finds `libabri_ffi.a` in the profile directory of the test executable, building it with cargo
+/// (same profile, same target directory) when `cargo test` did not produce it.
+fn static_library() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let profile_dir = exe.parent()?.parent()?; // target/<profile>/deps/<exe> -> target/<profile>
+                                               // MSVC names the static library abri_ffi.lib, other toolchains libabri_ffi.a.
+    let lib = if cfg!(all(windows, target_env = "msvc")) {
+        profile_dir.join("abri_ffi.lib")
+    } else {
+        profile_dir.join("libabri_ffi.a")
+    };
+    // Always run cargo build: it is quick when the library is current and it replaces a
+    // stale library left by an earlier build of an older API.
+    {
+        let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+        cargo
+            .args([
+                "build",
+                "--offline",
+                "--locked",
+                "-p",
+                "abri-ffi",
+                "--lib",
+                "--manifest-path",
+            ])
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(profile_dir.parent()?);
+        if profile_dir.file_name()? == "release" {
+            cargo.arg("--release");
+        }
+        let ok = cargo.status().map(|s| s.success()).unwrap_or(false);
+        if !ok {
+            return None;
+        }
+    }
+    lib.exists().then_some(lib)
+}
+
+#[test]
+fn c_example_seals_and_opens() {
+    if !on_path("cc") {
+        skip("no C compiler (cc) on PATH; the C example was not built");
+        return;
+    }
+    let Some(lib) = static_library() else {
+        skip("the static library of abri-ffi was not found and could not be built");
+        return;
+    };
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let out = std::env::temp_dir().join(format!("abri-seal-open-{}", std::process::id()));
+    let compile = Command::new("cc")
+        .args(["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic"])
+        .arg("-I")
+        .arg(root.join("include"))
+        .arg(root.join("examples/c/seal_open.c"))
+        .arg(&lib)
+        .args(["-lpthread", "-ldl", "-lm", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "cc failed: {}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let run = Command::new(&out).output().unwrap();
+    let _ = std::fs::remove_file(&out);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        run.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(
+        text.contains("compact")
+            && text.contains("default")
+            && text.contains("another signer refused")
+            && text.contains("authority opened")
+            && text.contains("a second install of one relationship refused")
+            && text.contains("(payer-app)")
+            && text.contains("done"),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("tampered envelope refused").count(),
+        2,
+        "{text}"
+    );
+}

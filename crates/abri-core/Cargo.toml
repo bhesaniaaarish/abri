@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+
+[package]
+name = "abri-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Foundation of break-survivable cryptography: canonical encoding, labels, dual-construction primitives, algorithm identities and strand traits."
+rust-version.workspace = true
+readme.workspace = true
+
+[features]
+# TEST-ONLY. Compiles the mutation matrix switches of `mutant` (a requirement deleted at run time,
+# so the red team can show that it wins against the mutant and loses against the real build).
+# Refused by `compile_error!` in any build without debug assertions, so a release cannot have it.
+mutants = []
+
+[lints]
+workspace = true
+
+# Versions are pinned exactly in this crate. sha2, sha3 and hmac share digest 0.11.
+[dependencies]
+sha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
+sha3 = { version = "=0.12.0", default-features = false, features = ["zeroize"] }
+hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
+# KMAC256 runs on RustCrypto cSHAKE256 (digest 0.11, sponge state zeroized on drop).
+cshake = { version = "=0.2.1", default-features = false, features = ["zeroize"] }
+zeroize = { version = "=1.9.2", features = ["derive"] }
+subtle = { version = "=2.6.1", default-features = false }
+thiserror = { version = "=2.0.21" }
+getrandom = { version = "=0.4.4" }
+serde = { version = "=1.0.230", features = ["derive"] }
+
+[dev-dependencies]
+# Two independent KMAC256 implementations, used only to cross-check the cSHAKE256-based KMAC256:
+# Cryspen libcrux-kmac (on libcrux-sha3) and tiny-keccak (valid below 125-byte customizations).
+libcrux-kmac = { version = "=0.0.3" }
+tiny-keccak = { version = "=2.0.2", features = ["kmac"] }
+# Known-answer files in testdata/kat/ are read with serde_json; proptest drives the differential tests.
+serde_json = { version = "=1.0.157" }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }

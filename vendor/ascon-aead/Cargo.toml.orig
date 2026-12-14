@@ -1,0 +1,42 @@
+[package]
+name = "ascon-aead"
+version = "0.6.1"
+description = "Implementation of the authenticated encryption schemes Ascon-AEAD128"
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/ascon-aead"
+repository = "https://github.com/sebastinas/ascon-aead/tree/main/ascon-aead"
+keywords = ["AEAD", "ascon", "encryption"]
+categories = ["cryptography", "no-std"]
+rust-version.workspace = true
+
+[dependencies]
+aead = { version = "0.6.0", default-features = false }
+ctutils = { version = "0.4", default-features = false }
+zeroize = { version = "1.5", optional = true, default-features = false, features = [
+    "derive",
+] }
+ascon-core = { version = "0.5", path = "../ascon-core", default-features = false }
+inout = { version = "0.2", default-features = false }
+
+[dev-dependencies]
+hex = "0.4"
+aead = { version = "0.6.0-rc.10", features = ["alloc"] }
+spectral = { version = "0.6", default-features = false }
+
+[features]
+default = ["std", "rand_core", "dep:zeroize"]
+std = ["alloc"]
+alloc = ["aead/alloc"]
+arrayvec = ["aead/arrayvec"]
+bytes = ["aead/bytes"]
+rand_core = ["aead/rand_core"]
+getrandom = ["aead/getrandom"]
+# will be added back to aead in 0.6.1
+# heapless = ["aead/heapless"]
+zeroize = ["ascon-core/zeroize"]
+
+[package.metadata.docs.rs]
+all-features = true

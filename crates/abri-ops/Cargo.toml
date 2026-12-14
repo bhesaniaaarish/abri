@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+
+[package]
+name = "abri-ops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Lifecycle operations of break-survivable cryptography: census ledger, re-wrap, re-key, authority-signed migration records, dual-hash evidence trees with renewal, and crypto-shredding."
+rust-version.workspace = true
+readme.workspace = true
+
+[lints]
+workspace = true
+
+# Versions are pinned exactly. Everything else is inherited from the sibling crates.
+[dependencies]
+abri-core = { path = "../abri-core" }
+abri-envelope = { path = "../abri-envelope" }
+abri-sig = { path = "../abri-sig" }
+thiserror = { version = "=2.0.21" }
+
+[dev-dependencies]
+abri-strands = { path = "../abri-strands", features = ["testing"] }

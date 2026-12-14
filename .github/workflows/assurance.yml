@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+#
+# Supply-chain and assurance checks: cargo-deny (licences, advisories, bans, sources) with
+# deny.toml, cargo-audit, the vendored known-answer files against their recorded SHA-256,
+# Miri over the abri-core and abri-ffi tests, a reproducible-build comparison and the SPDX
+# software bill of materials. These jobs need the network to install tools and fetch the
+# advisory database, so they run apart from the offline CI in ci.yml.
+
+name: assurance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  deny:
+    name: cargo-deny (licences, advisories, bans, sources)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories licenses bans sources
+          arguments: --all-features --locked
+
+  audit:
+    name: cargo-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust and cargo-audit
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo install cargo-audit --locked
+      - name: Audit Cargo.lock
+        run: cargo audit --deny warnings
+
+  kat-files:
+    name: Vendored known-answer files match their recorded SHA-256
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        run: python3 -I scripts/kat_extract.py check
+
+  miri:
+    name: Miri (abri-core and abri-ffi tests)
+    runs-on: ubuntu-latest
+    # Miri interprets every instruction; the post-quantum tests are slow under it.
+    timeout-minutes: 360
+    continue-on-error: true
+    env:
+      MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-strict-provenance
+      PROPTEST_CASES: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install nightly Rust with Miri
+        run: |
+          rustup toolchain install nightly --profile minimal --component miri,rust-src
+          cargo +nightly miri setup
+      - name: abri-core
+        run: cargo +nightly miri test -p abri-core --all-features --locked
+      - name: abri-ffi
+        run: cargo +nightly miri test -p abri-ffi --all-features --locked
+
+  reproducible:
+    name: Reproducible release build (binary and C library)
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build twice in different paths and compare SHA-256
+        run: scripts/reproducible.sh "$RUNNER_TEMP/repro"
+
+  sbom:
+    name: SPDX 2.3 software bill of materials
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Generate
+        run: SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" python3 -I scripts/sbom.py --out abri.spdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abri-sbom
+          path: abri.spdx.json

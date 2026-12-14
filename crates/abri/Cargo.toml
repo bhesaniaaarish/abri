@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+
+[package]
+name = "abri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Plug-and-play facade of Abri: identities, record sealing, stream sessions, payment switch re-wrap, field-level sealing, blind indexes, password storage and backups."
+rust-version.workspace = true
+readme.workspace = true
+
+[features]
+default = []
+# Adds Classic McEliece-6960119 as the standby strand of Default and Maximum.
+mceliece = ["abri-strands/mceliece"]
+# TEST-ONLY mutation matrix switches; see abri-core. Not buildable without debug assertions.
+mutants = ["abri-core/mutants", "abri-envelope/mutants", "abri-kel/mutants", "abri-policy/mutants"]
+
+[lints]
+workspace = true
+
+# Versions are pinned exactly in this crate.
+[dependencies]
+abri-core = { path = "../abri-core" }
+abri-strands = { path = "../abri-strands" }
+abri-sig = { path = "../abri-sig" }
+abri-envelope = { path = "../abri-envelope" }
+abri-policy = { path = "../abri-policy" }
+abri-ops = { path = "../abri-ops" }
+abri-kel = { path = "../abri-kel" }
+abri-canary = { path = "../abri-canary" }
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+thiserror = { version = "=2.0.21" }
+getrandom = { version = "=0.4.4" }
+
+[dev-dependencies]

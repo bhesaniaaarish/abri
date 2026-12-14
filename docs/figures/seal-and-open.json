@@ -1,0 +1,105 @@
+{
+ "actors": [
+  {
+   "id": "s",
+   "name": "Sender",
+   "role": "seals by intent",
+   "icon": "MdSend",
+   "tone": "a1"
+  },
+  {
+   "id": "k",
+   "name": "KEM strands",
+   "role": "lattice, code, curve",
+   "icon": "MdLayers",
+   "tone": "a3"
+  },
+  {
+   "id": "w",
+   "name": "Weave",
+   "role": "KMAC256 XOR HMAC-SHA-512",
+   "icon": "MdMergeType",
+   "tone": "navy"
+  },
+  {
+   "id": "r",
+   "name": "Recipient",
+   "role": "pinned open",
+   "icon": "MdLockOpen",
+   "tone": "a2"
+  }
+ ],
+ "phases": [
+  {
+   "label": "Seal",
+   "from": 1,
+   "to": 6
+  },
+  {
+   "label": "Open",
+   "from": 7,
+   "to": 9
+  }
+ ],
+ "steps": [
+  {
+   "from": "s",
+   "to": "s",
+   "kind": "self",
+   "label": "Fresh data key pair D; body sealed",
+   "sub": "AES-256-GCM inside ChaCha20-Poly1305, STREAM chunks, key commitment"
+  },
+  {
+   "from": "s",
+   "to": "k",
+   "kind": "req",
+   "label": "Encapsulate to every strand key",
+   "sub": "ML-KEM, FrodoKEM, HQC, DHKEM(P-384)"
+  },
+  {
+   "from": "k",
+   "to": "s",
+   "kind": "resp",
+   "label": "Shared secrets and ciphertexts"
+  },
+  {
+   "from": "s",
+   "to": "w",
+   "kind": "req",
+   "label": "Transcript T and the pairwise secret",
+   "sub": "header core, every secret, ciphertext and key digest"
+  },
+  {
+   "from": "w",
+   "to": "s",
+   "kind": "resp",
+   "label": "Wrap key pair W",
+   "sub": "secure if any one strand, or the secret, holds"
+  },
+  {
+   "from": "s",
+   "to": "r",
+   "kind": "req",
+   "label": "Envelope: header, D wrapped under W, body"
+  },
+  {
+   "from": "r",
+   "to": "k",
+   "kind": "req",
+   "label": "Decapsulate every strand"
+  },
+  {
+   "from": "r",
+   "to": "w",
+   "kind": "req",
+   "label": "Rebuild T with the pairwise secret"
+  },
+  {
+   "from": "w",
+   "to": "r",
+   "kind": "resp",
+   "label": "W: unwrap D",
+   "sub": "body digest and key commitment checked before any plaintext"
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+
+[package]
+name = "abri-kel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Key event log of break-survivable cryptography: inception, delegation, primary and reserve escape events, witnessed checkpoints and lifeboat commitments."
+rust-version.workspace = true
+readme.workspace = true
+
+[features]
+# TEST-ONLY mutation matrix switches; see abri-core. Not buildable without debug assertions.
+mutants = ["abri-core/mutants"]
+
+[lints]
+workspace = true
+
+# Versions are pinned exactly.
+[dependencies]
+abri-core = { path = "../abri-core" }
+abri-sig = { path = "../abri-sig" }
+thiserror = { version = "=2.0.21" }
+zeroize = { version = "=1.9.2", features = ["derive"] }

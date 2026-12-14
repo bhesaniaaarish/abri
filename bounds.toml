@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+#
+# Register of every bound that is adjustable or fixed by a compiled limit (R35, R56).
+# scripts/check_bounds.py keeps this file and the source in step:
+#   [[adjustable]]  must equal a line of ADJUSTABLE in crates/abri/src/bounds.rs.
+#   [[fixed]]       must equal the value of `const NAME` in the named source file.
+
+[[adjustable]]
+name = "max_validity_secs"
+default = 86400
+min = 60
+max = 604800
+larger_is_weaker = true
+
+[[adjustable]]
+name = "min_reserve_delay_secs"
+default = 3600
+min = 60
+max = 31536000
+larger_is_weaker = false
+
+[[adjustable]]
+name = "max_time_drift_secs"
+default = 900
+min = 1
+max = 3600
+larger_is_weaker = true
+
+[[adjustable]]
+name = "max_claim_head_age_secs"
+default = 14400
+min = 60
+max = 86400
+larger_is_weaker = true
+
+[[adjustable]]
+name = "max_history"
+default = 65536
+min = 1
+max = 16777216
+larger_is_weaker = false
+
+[[fixed]]
+const = "MAX_WRAPS"
+file = "crates/abri-envelope/src/record.rs"
+value = 1024
+
+[[fixed]]
+const = "MAX_ALGS"
+file = "crates/abri-envelope/src/record.rs"
+value = 16
+
+[[fixed]]
+const = "MAX_CHUNK_SIZE"
+file = "crates/abri-envelope/src/cascade.rs"
+value = 16777216
+
+[[fixed]]
+const = "MAX_EPOCH_AHEAD"
+file = "crates/abri-envelope/src/weave.rs"
+value = 64
+
+[[fixed]]
+const = "MAX_EPOCH_BEHIND"
+file = "crates/abri/src/epoch.rs"
+value = 32
+
+[[fixed]]
+const = "MAX_COMMIT_STEP"
+file = "crates/abri/src/epoch.rs"
+value = 2
+
+[[fixed]]
+const = "MAX_RELATIONSHIPS"
+file = "crates/abri/src/identity.rs"
+value = 4096
+
+[[fixed]]
+const = "MIN_INDEX_LEN"
+file = "crates/abri/src/fields.rs"
+value = 8
+
+[[fixed]]
+const = "MIN_PASSES"
+file = "crates/abri/src/password.rs"
+value = 3
+
+[[fixed]]
+const = "MIN_LANES"
+file = "crates/abri/src/password.rs"
+value = 4
+
+[[fixed]]
+const = "MIN_MEMORY_KIB"
+file = "crates/abri/src/password.rs"
+value = 65536
+
+[[fixed]]
+const = "MAX_SKEW_SECS"
+file = "crates/abri-policy/src/advisory.rs"
+value = 300
+
+[[fixed]]
+const = "MIN_RESERVE_DELAY"
+file = "crates/abri-kel/src/types.rs"
+value = 2

@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+
+# Fuzz targets (cargo-fuzz layout). This crate is its own workspace, so it is not a member of
+# the main workspace and never built by its default commands. Run with:
+#   cargo +nightly fuzz run <target>
+# and type-check on stable with: cargo check --manifest-path fuzz/Cargo.toml --bins
+
+[package]
+name = "abri-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Aarish Bhesania"]
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+abri-core = { path = "../crates/abri-core" }
+abri-sig = { path = "../crates/abri-sig" }
+abri-envelope = { path = "../crates/abri-envelope" }
+# Independent references for the differential target, at the versions abri-core pins.
+tiny-keccak = { version = "=2.0.2", features = ["kmac"] }
+hmac = { version = "=0.13.0", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }
+
+[profile.release]
+debug = 1
+debug-assertions = true
+overflow-checks = true
+
+[[bin]]
+name = "dual_prf_differential"
+path = "fuzz_targets/dual_prf_differential.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lms_verify"
+path = "fuzz_targets/lms_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_record"
+path = "fuzz_targets/parse_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_header"
+path = "fuzz_targets/parse_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream_trailer"
+path = "fuzz_targets/stream_trailer.rs"
+test = false
+doc = false
+bench = false

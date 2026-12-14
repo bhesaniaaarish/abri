@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Aarish Bhesania
+// A comment may mention "ABRI-ANYTHING-v1".
+const OK: &[u8] = b"ABRI-TEST-fixture";
+fn production() {}
+#[cfg(test)]
+fn helper() -> &'static [u8] {
+    b"ABRI-INSIDE-TEST-ITEM-v1"
+}
+#[cfg(test)]
+mod tests {
+    const X: &str = "ABRI-INSIDE-TEST-MODULE-v1";
+    fn f() { let _ = "{"; }
+}

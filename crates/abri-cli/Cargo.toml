@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+
+[package]
+name = "abri-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Command-line tool of Abri: keys, sealing, re-wrap, signatures, inspection, policy, self-test and benchmarks."
+rust-version.workspace = true
+readme.workspace = true
+
+[[bin]]
+name = "abri"
+path = "src/main.rs"
+# The library `abri` and this binary share a name; documenting both collides in target/doc.
+doc = false
+
+[features]
+# TEST-ONLY: the mutation matrix tests of `abri redteam`. Not buildable without debug assertions.
+mutants = ["abri/mutants"]
+
+[lints]
+workspace = true
+
+# No third-party crates: argument parsing uses only the standard library. abri-ffi provides
+# the two operating system calls that need unsafe code (linking an unnamed file and waiting for
+# termination signals), which the project keeps in that crate only.
+[dependencies]
+abri = { path = "../abri" }
+abri-ffi = { path = "../abri-ffi" }
+abri-core = { path = "../abri-core" }
+abri-strands = { path = "../abri-strands" }
+abri-sig = { path = "../abri-sig" }
+abri-envelope = { path = "../abri-envelope", features = ["redteam"] }
+abri-policy = { path = "../abri-policy" }
+abri-canary = { path = "../abri-canary" }
