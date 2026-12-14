@@ -89,7 +89,11 @@ jobs:
           key: linux-${{ hashFiles('Cargo.lock', 'rust-toolchain*') }}-${{ github.sha }}
           restore-keys: linux-${{ hashFiles('Cargo.lock', 'rust-toolchain*') }}-
       - name: Build tests offline from vendored sources
-        run: cargo test --workspace --all-features --offline --locked --no-run
+        run: |
+          cargo test --workspace --all-features --offline --locked --no-run
+          # The C example links the static library; build it here, while the build is
+          # not yet isolated from the network, so the test below only links against it.
+          cargo build -p abri-ffi --lib --all-features --offline --locked
       - name: Test with the network removed
         run: |
           # sudo resets the environment, so the flags that Cargo fingerprints are passed
