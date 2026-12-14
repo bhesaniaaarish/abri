@@ -30,8 +30,15 @@ fn on_path(tool: &str) -> bool {
 /// (same profile, same target directory) when `cargo test` did not produce it.
 fn static_library() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let profile_dir = exe.parent()?.parent()?; // target/<profile>/deps/<exe> -> target/<profile>
-                                               // MSVC names the static library abri_ffi.lib, other toolchains libabri_ffi.a.
+    // Cargo does not always place a test binary in target/<profile>/deps: here it can land under
+    // target/<profile>/build/<crate>/<hash>/out/, so find the profile directory by name.
+    let profile_dir = exe.ancestors().find(|p| {
+        matches!(
+            p.file_name().and_then(|n| n.to_str()),
+            Some("debug" | "release")
+        )
+    })?;
+    // MSVC names the static library abri_ffi.lib, other toolchains libabri_ffi.a.
     let lib = if cfg!(all(windows, target_env = "msvc")) {
         profile_dir.join("abri_ffi.lib")
     } else {
