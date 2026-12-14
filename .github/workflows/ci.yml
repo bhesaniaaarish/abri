@@ -133,30 +133,10 @@ jobs:
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-        if: runner.os != 'Windows'
-      # Windows cannot store the vendored file hbs-lms/src/hss/aux.rs (AUX is a
-      # reserved device name), so on Windows the tree is checked out without
-      # vendor/ and the locked dependencies come from crates.io instead.
-      - uses: actions/checkout@v4
-        if: runner.os == 'Windows'
-        with:
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/vendor/
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Test offline (vendored sources)
-        if: runner.os != 'Windows'
+      - name: Test offline
         run: cargo test --workspace --all-features --offline --locked
-      - name: Test (locked dependencies from crates.io)
-        if: runner.os == 'Windows'
-        shell: bash
-        env:
-          CARGO_NET_OFFLINE: "false"
-        run: |
-          rm -f .cargo/config.toml
-          cargo test --workspace --all-features --locked
 
   redteam:
     name: Red team (release) and mutation matrix

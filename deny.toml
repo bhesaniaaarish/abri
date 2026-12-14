@@ -14,7 +14,7 @@ ignore = [
     # proc-macro-error2 is unmaintained with no fixed release. It is a build-time
     # procedural-macro dependency of hax-lib-macros (libcrux proof annotations) and
     # never runs in, or links into, Abri binaries. Revisit when libcrux drops it.
-    { id = "RUSTSEC-2026-0662", reason = "build-time macro only; no runtime exposure" },
+    { id = "RUSTSEC-2026-0173", reason = "build-time macro only; no runtime exposure" },
 ]
 
 [licenses]

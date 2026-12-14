@@ -1,3 +1,4 @@
+#[path = "aux_module.rs"]
 pub mod aux;
 pub mod definitions;
 pub mod parameter;

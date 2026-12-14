@@ -4,4 +4,4 @@
 [advisories]
 # proc-macro-error2 is unmaintained with no fixed release; build-time macro of
 # hax-lib-macros only, never linked into Abri binaries (see deny.toml).
-ignore = ["RUSTSEC-2026-0662"]
+ignore = ["RUSTSEC-2026-0173"]
