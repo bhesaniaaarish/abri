@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+# Vendored sources and known-answer files are checksummed byte for byte:
+# never convert their line endings on checkout (Windows core.autocrlf).
+vendor/** -text
+testdata/** -text
