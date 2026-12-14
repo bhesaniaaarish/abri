@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+# Publishes every Abri crate to crates.io. Runs only when started by hand from the Actions tab,
+# and needs the repository secret CARGO_REGISTRY_TOKEN (a crates.io API token).
+name: publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run only (package and verify, upload nothing)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to crates.io
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Resolve from crates.io (the vendored source replacement is for offline builds)
+        run: rm -f .cargo/config.toml
+      - name: Package and verify every crate
+        run: cargo package --workspace --locked
+      - name: Publish, in dependency order
+        if: ${{ !inputs.dry_run }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --workspace --locked
