@@ -77,6 +77,12 @@ fn static_library() -> Option<PathBuf> {
 
 #[test]
 fn c_example_seals_and_opens() {
+    // The link line below is the Unix one (-lpthread -ldl -lm), and the Rust toolchain on Windows
+    // targets MSVC, whose static library a MinGW `cc` cannot link. Linux and macOS cover the C ABI.
+    if cfg!(windows) {
+        skip("the C example uses the Unix link line; it is built and run on Linux and macOS");
+        return;
+    }
     if !on_path("cc") {
         skip("no C compiler (cc) on PATH; the C example was not built");
         return;
