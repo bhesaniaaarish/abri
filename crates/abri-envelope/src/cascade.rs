@@ -58,6 +58,15 @@ fn ascon_nonce(nonce: &[u8; 12]) -> ascon_aead::AsconAead128Nonce {
     n.into()
 }
 
+/// Accepts only the supported cascade layer counts.
+fn check_layers(layers: u8) -> Result<()> {
+    if layers == LAYERS_TWO || layers == LAYERS_THREE {
+        Ok(())
+    } else {
+        Err(Error::InvalidArgument("cascade layer count"))
+    }
+}
+
 impl CascadeKeys {
     /// Derives the layer keys from `key` under distinct labels: `labels::DATA_AES` for the
     /// inner layer and `labels::DATA_CHACHA` for the outer layer, with `context` as input.
@@ -66,7 +75,8 @@ impl CascadeKeys {
     }
 
     /// Like [`CascadeKeys::derive`] with `layers` layers; the third layer key comes from
-    /// `labels::DATA_ASCON`.
+    /// `labels::DATA_ASCON`. A count below [`LAYERS_THREE`] gives two layers and a count above
+    /// it gives three; use [`CascadeKeys::try_derive_layers`] to refuse unsupported counts.
     pub fn derive_layers(key: &KeyPair, context: &[u8], layers: u8) -> Self {
         Self {
             aes: dkdf(key, context, labels::DATA_AES),
@@ -89,13 +99,29 @@ impl CascadeKeys {
         Self::derive_wrap_layers(key, context, LAYERS_TWO)
     }
 
-    /// Like [`CascadeKeys::derive_wrap`] with `layers` layers.
+    /// Like [`CascadeKeys::derive_wrap`] with `layers` layers. A count below [`LAYERS_THREE`]
+    /// gives two layers and a count above it gives three; use
+    /// [`CascadeKeys::try_derive_wrap_layers`] to refuse unsupported counts.
     pub fn derive_wrap_layers(key: &KeyPair, context: &[u8], layers: u8) -> Self {
         Self {
             aes: dkdf(key, context, labels::WRAP_AES),
             chacha: dkdf(key, context, labels::WRAP_CHACHA),
             ascon: (layers >= LAYERS_THREE).then(|| ascon_key(key, context, labels::WRAP_ASCON)),
         }
+    }
+
+    /// Like [`CascadeKeys::derive_layers`], but refuses a layer count other than
+    /// [`LAYERS_TWO`] or [`LAYERS_THREE`] instead of treating it as one of them.
+    pub fn try_derive_layers(key: &KeyPair, context: &[u8], layers: u8) -> Result<Self> {
+        check_layers(layers)?;
+        Ok(Self::derive_layers(key, context, layers))
+    }
+
+    /// Like [`CascadeKeys::derive_wrap_layers`], but refuses a layer count other than
+    /// [`LAYERS_TWO`] or [`LAYERS_THREE`] instead of treating it as one of them.
+    pub fn try_derive_wrap_layers(key: &KeyPair, context: &[u8], layers: u8) -> Result<Self> {
+        check_layers(layers)?;
+        Ok(Self::derive_wrap_layers(key, context, layers))
     }
 
     /// The attacker's view of the cascade (feature `redteam`, used only by `abri redteam`): these
@@ -344,6 +370,32 @@ mod layer_tests {
             two * 1e3,
             three * 1e3,
             (three / two - 1.0) * 100.0
+        );
+    }
+}
+
+#[cfg(test)]
+mod layer_count_tests {
+    use super::*;
+
+    #[test]
+    fn unsupported_layer_counts_are_refused() {
+        let key = KeyPair::zero();
+        for bad in [0u8, 1, 4, 255] {
+            assert!(CascadeKeys::try_derive_layers(&key, b"c", bad).is_err());
+            assert!(CascadeKeys::try_derive_wrap_layers(&key, b"c", bad).is_err());
+        }
+        assert_eq!(
+            CascadeKeys::try_derive_layers(&key, b"c", LAYERS_TWO)
+                .unwrap()
+                .layers(),
+            LAYERS_TWO
+        );
+        assert_eq!(
+            CascadeKeys::try_derive_wrap_layers(&key, b"c", LAYERS_THREE)
+                .unwrap()
+                .layers(),
+            LAYERS_THREE
         );
     }
 }

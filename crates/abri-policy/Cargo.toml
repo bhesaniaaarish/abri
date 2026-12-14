@@ -23,10 +23,10 @@ mutants = ["abri-core/mutants"]
 workspace = true
 
 [dependencies]
-abri-core = { path = "../abri-core", version = "0.1.0" }
+abri-core = { path = "../abri-core", version = "0.1.1" }
 serde = { version = "=1.0.230", features = ["derive"] }
 thiserror = { version = "=2.0.21" }
 toml = { version = "=0.9.12" }
 
 [dev-dependencies]
-abri-strands = { path = "../abri-strands", version = "0.1.0" }
+abri-strands = { path = "../abri-strands", version = "0.1.1" }

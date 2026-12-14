@@ -554,7 +554,7 @@ impl StreamAcceptor {
     pub fn restore(&self, bytes: &[u8]) -> Result<()> {
         let mut d = Decoder::new(bytes);
         let n = d.get_u32()? as usize;
-        if n.saturating_mul(32) != d.remaining() {
+        if n.saturating_mul(32) != d.remaining() || n > self.capacity {
             return Err(Error::Format("acceptor state length"));
         }
         let mut entries = Vec::with_capacity(n);
@@ -574,7 +574,21 @@ impl StreamAcceptor {
             ));
         }
         d.end()?;
+        if n > self.capacity {
+            return Err(Error::Format("acceptor state exceeds the capacity"));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        if !entries.iter().all(|(id, _)| ids.insert(*id)) {
+            return Err(Error::Format("acceptor state repeats a handshake"));
+        }
         let mut st = self.lock();
+        let added = entries
+            .iter()
+            .filter(|(id, _)| !st.seen.contains_key(id))
+            .count();
+        if st.seen.len() + added > self.capacity {
+            return Err(Error::Format("acceptor state exceeds the capacity"));
+        }
         for (id, a) in entries {
             st.seen.insert(id, a);
         }

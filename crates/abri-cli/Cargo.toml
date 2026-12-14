@@ -32,11 +32,11 @@ workspace = true
 # the two operating system calls that need unsafe code (linking an unnamed file and waiting for
 # termination signals), which the project keeps in that crate only.
 [dependencies]
-abri = { path = "../abri", version = "0.1.0" }
-abri-ffi = { path = "../abri-ffi", version = "0.1.0" }
-abri-core = { path = "../abri-core", version = "0.1.0" }
-abri-strands = { path = "../abri-strands", version = "0.1.0" }
-abri-sig = { path = "../abri-sig", version = "0.1.0" }
-abri-envelope = { path = "../abri-envelope", version = "0.1.0", features = ["redteam"] }
-abri-policy = { path = "../abri-policy", version = "0.1.0" }
-abri-canary = { path = "../abri-canary", version = "0.1.0" }
+abri = { path = "../abri", version = "0.1.1" }
+abri-ffi = { path = "../abri-ffi", version = "0.1.1" }
+abri-core = { path = "../abri-core", version = "0.1.1" }
+abri-strands = { path = "../abri-strands", version = "0.1.1" }
+abri-sig = { path = "../abri-sig", version = "0.1.1" }
+abri-envelope = { path = "../abri-envelope", version = "0.1.1", features = ["redteam"] }
+abri-policy = { path = "../abri-policy", version = "0.1.1" }
+abri-canary = { path = "../abri-canary", version = "0.1.1" }

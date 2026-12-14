@@ -21,6 +21,6 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 # No third-party crates beyond the workspace.
 [dependencies]
-abri = { path = "../abri", version = "0.1.0" }
-abri-core = { path = "../abri-core", version = "0.1.0" }
-abri-envelope = { path = "../abri-envelope", version = "0.1.0" }
+abri = { path = "../abri", version = "0.1.1" }
+abri-core = { path = "../abri-core", version = "0.1.1" }
+abri-envelope = { path = "../abri-envelope", version = "0.1.1" }

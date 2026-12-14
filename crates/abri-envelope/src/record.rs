@@ -994,6 +994,7 @@ fn wrap_ad(
 }
 
 pub(crate) fn data_keys(data: &KeyPair, header_bytes: &[u8], layers: u8) -> CascadeKeys {
+    debug_assert!(layers == LAYERS_TWO || layers == LAYERS_THREE);
     CascadeKeys::derive_layers(
         data,
         &digest2(env_labels::ENV_DATA_CTX, &[header_bytes]),
@@ -1335,7 +1336,7 @@ impl<'a> ParsedRecord<'a> {
                 &keys,
             )
         };
-        let wrap_keys = CascadeKeys::derive_wrap_layers(&weave_key, &ad, self.header.layers);
+        let wrap_keys = CascadeKeys::try_derive_wrap_layers(&weave_key, &ad, self.header.layers)?;
         let raw = decrypt_with_nonce(&wrap_keys, &[0u8; 12], &ad, w.wrapped)?;
         if raw.len() != 64 {
             return Err(Error::Format("data key length"));
@@ -1697,7 +1698,7 @@ fn build_wraps(
             recipients.len(),
             &keys,
         );
-        let wrap_keys = CascadeKeys::derive_wrap_layers(&woven.key, &ad, layers);
+        let wrap_keys = CascadeKeys::try_derive_wrap_layers(&woven.key, &ad, layers)?;
         // The weave key is unique to this wrap (fresh encapsulation, or a secret-only wrap whose
         // weave key depends on the random record identifier and data key commitment through the
         // header core), so a fixed zero nonce is safe here.

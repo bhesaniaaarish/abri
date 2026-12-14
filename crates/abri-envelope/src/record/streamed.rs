@@ -517,6 +517,9 @@ pub(crate) fn seal_stream_bounded<R: Read + ?Sized, W: Write + ?Sized>(
 ///
 /// Returns [`Error::Format`] for a truncated or oversized head and [`Error::Io`] for a failing
 /// input.
+///
+/// The header, the wraps and their length prefixes together stay within [`MAX_HEAD_LEN`] plus
+/// one 4-byte prefix; the trailing signature adds at most 4 + [`MAX_SIGNATURE_LEN`] bytes.
 pub fn read_head<R: Read + ?Sized>(input: &mut R) -> Result<Vec<u8>> {
     let mut head = Vec::new();
     let mut len4 = [0u8; 4];

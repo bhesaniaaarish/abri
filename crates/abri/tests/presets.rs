@@ -1157,6 +1157,29 @@ fn handshake_replay_does_not_reset_the_replay_window() {
     );
     assert_eq!(last(&log), Error::Handshake("replayed"));
     assert!(restarted.restore(&[0, 0, 0, 1]).is_err());
+    // Restore refuses more entries than the capacity, a repeated handshake, and an overflow of
+    // the live map; nothing is restored then.
+    let entry = |b: u8| {
+        let mut v = vec![b; 16];
+        v.extend_from_slice(&1u64.to_be_bytes());
+        v.extend_from_slice(&u64::MAX.to_be_bytes());
+        v
+    };
+    let state = |ids: &[u8]| {
+        let mut v = (ids.len() as u32).to_be_bytes().to_vec();
+        for &b in ids {
+            v.extend(entry(b));
+        }
+        v
+    };
+    let small = StreamAcceptor::new().with_capacity(2);
+    assert!(small.restore(&state(&[1, 2, 3])).is_err());
+    assert!(small.restore(&state(&[1, 1])).is_err());
+    assert_eq!(small.remembered(), 0);
+    small.restore(&state(&[1, 2])).unwrap();
+    small.restore(&state(&[1])).unwrap();
+    assert!(small.restore(&state(&[3])).is_err());
+    assert_eq!(small.remembered(), 2);
 
     // A handshake older than the bound is refused by a fresh acceptor.
     let now = engine.now().unwrap();

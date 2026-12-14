@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "abri-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cshake",
  "getrandom",
@@ -19,11 +19,12 @@ dependencies = [
 
 [[package]]
 name = "abri-envelope"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "abri-core",
  "aes",
  "aes-gcm",
+ "ascon-aead",
  "chacha20poly1305",
  "getrandom",
  "sha2 0.11.3",
@@ -45,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "abri-sig"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "abri-core",
  "ecdsa",
@@ -111,6 +112,24 @@ name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+
+[[package]]
+name = "ascon-aead"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f2bd90369c4fec07a32d8d04b61e0b9e789e9f45b2b2fe9f7aeef5152307bed"
+dependencies = [
+ "aead",
+ "ascon-core",
+ "ctutils",
+ "inout",
+]
+
+[[package]]
+name = "ascon-core"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c90c8493a0b3bf8678a82f096821a2c527dd6344bbcef6265bfcc09745f44e24"
 
 [[package]]
 name = "autocfg"

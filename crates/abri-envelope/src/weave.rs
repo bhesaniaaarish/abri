@@ -84,24 +84,73 @@ fn encaps_one(s: &StrandEncaps<'_>, ekd: &[u8; 64]) -> Result<(Vec<u8>, Zeroizin
     Ok((ct, ss))
 }
 
-/// Runs `f` over every index, on one thread per index when there is more than one, and returns
-/// the results in index order. Each call draws its own randomness from the operating system, so
-/// no generator is shared and the order of the results never depends on thread timing.
+/// Most worker threads one weave uses, whatever the strand count or the host.
+const MAX_WORKERS: usize = 8;
+
+/// Runs `f` over every index, on at most [`MAX_WORKERS`] threads (and no more than the host's
+/// available parallelism), and returns the results in index order. Each call draws its own
+/// randomness from the operating system, so no generator is shared and the order of the
+/// results never depends on thread timing.
 fn ordered_parallel<T: Send, F>(n: usize, parallel: bool, f: F) -> Vec<T>
 where
     F: Fn(usize) -> T + Sync,
 {
-    if !parallel || n < 2 {
+    let workers = if parallel {
+        std::thread::available_parallelism()
+            .map_or(1, |p| p.get())
+            .min(MAX_WORKERS)
+            .min(n)
+    } else {
+        1
+    };
+    if workers < 2 {
         return (0..n).map(f).collect();
     }
     let f = &f;
+    let mut slots: Vec<Option<T>> = (0..n).map(|_| None).collect();
     std::thread::scope(|sc| {
-        let handles: Vec<_> = (0..n).map(|i| sc.spawn(move || f(i))).collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect()
-    })
+        let handles: Vec<_> = (0..workers)
+            .map(|w| {
+                sc.spawn(move || {
+                    (w..n)
+                        .step_by(workers)
+                        .map(|i| (i, f(i)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for h in handles {
+            for (i, t) in h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {
+                slots[i] = Some(t);
+            }
+        }
+    });
+    // Every index in 0..n belongs to exactly one worker's stride, so every slot is filled.
+    slots.into_iter().flatten().collect()
+}
+
+/// Refuses more than [`crate::record::MAX_ALGS`] strands, the bound that record parsing already
+/// enforces, so a caller of the public weave functions cannot ask for unbounded work. No strand
+/// at all is allowed: a secret-only wrap rests on the relationship secret alone.
+/// Refuses a weave with no strand and no relationship secret: its key would come from the
+/// public header alone, so anyone holding the header could derive it. The record API never
+/// builds such a wrap; this keeps the public weave functions from doing so either.
+fn check_key_source(secret: &KeyPair, strands: usize) -> Result<()> {
+    if strands == 0 && secret.is_zero() {
+        Err(Error::InvalidArgument(
+            "a weave without a relationship secret needs at least one strand",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn check_strand_count(n: usize) -> Result<()> {
+    if n > crate::record::MAX_ALGS {
+        Err(Error::InvalidArgument("too many strands"))
+    } else {
+        Ok(())
+    }
 }
 
 /// Encapsulates to every strand and weaves the results.
@@ -143,6 +192,8 @@ fn weave_encaps_with(
     strands: &[StrandEncaps<'_>],
     parallel: bool,
 ) -> Result<Woven> {
+    check_strand_count(strands.len())?;
+    check_key_source(secret, strands.len())?;
     let ekds: Vec<[u8; 64]> = strands.iter().map(|s| ek_digest(s.ek)).collect();
     let results = ordered_parallel(strands.len(), parallel, |i| {
         encaps_one(&strands[i], &ekds[i])
@@ -182,6 +233,8 @@ pub fn weave_decaps(
             "strand and ciphertext counts differ",
         ));
     }
+    check_strand_count(strands.len())?;
+    check_key_source(secret, strands.len())?;
     let results = ordered_parallel(strands.len(), true, |i| {
         let (s, ct) = (&strands[i], cts[i]);
         if ct.len() != s.strand.ct_len() {
@@ -282,5 +335,44 @@ impl Ratchet {
             self.advance(context)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod bounds_tests {
+    use super::*;
+
+    #[test]
+    fn ordered_parallel_keeps_order_and_bounds_workers() {
+        let seen = std::sync::Mutex::new(std::collections::HashSet::new());
+        let out = ordered_parallel(40, true, |i| {
+            seen.lock().unwrap().insert(std::thread::current().id());
+            i * 3
+        });
+        assert_eq!(out, (0..40).map(|i| i * 3).collect::<Vec<_>>());
+        assert!(seen.lock().unwrap().len() <= MAX_WORKERS);
+        assert_eq!(ordered_parallel(5, false, |i| i), vec![0, 1, 2, 3, 4]);
+        assert!(ordered_parallel(0, true, |i| i).is_empty());
+    }
+
+    #[test]
+    fn no_secret_and_no_strand_is_refused() {
+        let none: [StrandEncaps<'_>; 0] = [];
+        assert!(weave_encaps(&KeyPair::zero(), b"h", &none).is_err());
+        assert!(weave_encaps_sequential(&KeyPair::zero(), b"h", &none).is_err());
+        let nod: [StrandDecaps<'_>; 0] = [];
+        assert!(weave_decaps(&KeyPair::zero(), b"h", &nod, &[]).is_err());
+        let mut secret = KeyPair::zero();
+        secret.k[0] = 1;
+        assert!(weave_encaps(&secret, b"h", &none).is_ok());
+        assert!(weave_decaps(&secret, b"h", &nod, &[]).is_ok());
+    }
+
+    #[test]
+    fn strand_counts_are_bounded() {
+        assert!(check_strand_count(0).is_ok());
+        assert!(check_strand_count(1).is_ok());
+        assert!(check_strand_count(crate::record::MAX_ALGS).is_ok());
+        assert!(check_strand_count(crate::record::MAX_ALGS + 1).is_err());
     }
 }

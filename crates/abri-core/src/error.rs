@@ -63,6 +63,10 @@ pub enum Error {
     /// A cryptographic backend reported a failure; the text is a fixed description.
     #[error("cryptographic backend failure: {0}")]
     Backend(&'static str),
+    /// A derivation label is refused (too long, a commitment label, or reserved for derived
+    /// pairs and commitments); the text is a fixed description.
+    #[error("invalid derivation label: {0}")]
+    InvalidLabel(&'static str),
 }
 
 /// Result type that uses [`Error`].

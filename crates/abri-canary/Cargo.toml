@@ -20,9 +20,9 @@ workspace = true
 
 # Versions are pinned exactly. No canary stores a usable secret.
 [dependencies]
-abri-core = { path = "../abri-core", version = "0.1.0" }
-abri-strands = { path = "../abri-strands", version = "0.1.0" }
-abri-sig = { path = "../abri-sig", version = "0.1.0" }
+abri-core = { path = "../abri-core", version = "0.1.1" }
+abri-strands = { path = "../abri-strands", version = "0.1.1" }
+abri-sig = { path = "../abri-sig", version = "0.1.1" }
 p384 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "group-digest"] }
 p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "group-digest"] }
 elliptic-curve = { version = "=0.14.3", features = ["sec1"] }

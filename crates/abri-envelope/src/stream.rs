@@ -277,6 +277,11 @@ impl ReplayState {
 /// Names one receiving window in a [`ReplayStore`]: the session (for example the record
 /// identifier of the handshake that created it) and the directional window identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// The session identifier separates replay state only; it is not an input to the window keys.
+/// Two windows that share a window secret and a window identifier accept each other's
+/// messages, so every window needs a fresh secret (as `StreamSession` gives each handshake a
+/// fresh random seed). Callers of the low-level API must keep that rule.
 pub struct WindowRef {
     /// Session identifier, unique per handshake.
     pub session: [u8; 16],
@@ -297,6 +302,19 @@ pub trait ReplayStore: Send + Sync {
     ///
     /// Returns [`Error::Replay`] for a known or stale sequence number, or [`Error::Store`].
     fn check(&self, window: &WindowRef, seq: u64) -> Result<()>;
+
+    /// Returns `Ok` when `seq` is at most `limits.max_seq_ahead` ahead of what `window` has
+    /// recorded, so a receiver refuses a far-ahead message before it derives keys and decrypts.
+    /// `commit` still enforces the bound atomically; this is the early rejection. The default
+    /// accepts everything, for stores written before this check existed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SeqTooFar`] or [`Error::Store`].
+    fn check_ahead(&self, window: &WindowRef, seq: u64, limits: &WindowLimits) -> Result<()> {
+        let _ = (window, seq, limits);
+        Ok(())
+    }
 
     /// Atomically records an authenticated message of `len` plaintext bytes.
     ///
@@ -406,6 +424,15 @@ impl ReplayStore for MemoryReplayStore {
             Some(s) => s.window.check(seq),
             None => Ok(()),
         }
+    }
+
+    fn check_ahead(&self, window: &WindowRef, seq: u64, limits: &WindowLimits) -> Result<()> {
+        let window = self
+            .lock()
+            .get(window)
+            .map(|s| s.window)
+            .unwrap_or_default();
+        window.check_ahead(seq, limits.max_seq_ahead)
     }
 
     fn commit(&self, window: &WindowRef, seq: u64, len: u64, limits: &WindowLimits) -> Result<()> {
@@ -614,6 +641,8 @@ impl StreamReceiver {
             .check_stream(&StreamContext { window_id, seq })
             .map_err(|x| Error::Policy(x.reason))?;
         self.store.check(&self.window_ref, seq)?;
+        self.store
+            .check_ahead(&self.window_ref, seq, &self.limits)?;
         let keys = message_keys(&self.window, seq, &salt, header);
         let pt = decrypt_stream(&keys, chunk_size, &message_aad(header, aad), body)?;
         self.store
@@ -626,5 +655,33 @@ impl StreamReceiver {
 impl StreamSender {
     pub(crate) fn set_next_seq_for_test(&mut self, seq: u64) {
         self.next_seq = seq;
+    }
+}
+
+#[cfg(test)]
+mod ahead_tests {
+    use super::*;
+
+    #[test]
+    fn far_ahead_sequence_is_refused_before_commit() {
+        let store = MemoryReplayStore::new();
+        let w = WindowRef {
+            session: [7; 16],
+            window_id: 9,
+        };
+        let limits = WindowLimits::default();
+        assert!(store.check_ahead(&w, 0, &limits).is_ok());
+        assert_eq!(
+            store.check_ahead(&w, limits.max_seq_ahead + 5, &limits),
+            Err(Error::SeqTooFar)
+        );
+        store.commit(&w, 3, 1, &limits).unwrap();
+        assert!(store
+            .check_ahead(&w, 3 + limits.max_seq_ahead, &limits)
+            .is_ok());
+        assert_eq!(
+            store.check_ahead(&w, 4 + limits.max_seq_ahead, &limits),
+            Err(Error::SeqTooFar)
+        );
     }
 }

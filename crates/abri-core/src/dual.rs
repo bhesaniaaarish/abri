@@ -353,17 +353,63 @@ pub fn dkdf(key: &KeyPair, input: &[u8], label: &str) -> Zeroizing<[u8; HALF_LEN
     dual_prf(key, input, input, label)
 }
 
+/// Returns why `label` is refused as a derivation label for `input`, or `None` when it is
+/// accepted: too long for KMAC256 (`max_len` bytes), a commitment label, or a registered label
+/// followed by `-K` or `-H` with an empty input (see [`dkdf`]).
+fn derivation_label_error(input: &[u8], label: &str, max_len: usize) -> Option<&'static str> {
+    if label.len() > max_len {
+        Some("label exceeds labels::MAX_LEN")
+    } else if labels::COMMITMENT_LABELS.contains(&label) {
+        Some("a commitment label never serves as a derivation label")
+    } else if input.is_empty() && labels::is_reserved_derivation(label) {
+        Some(
+            "a registered label followed by -K or -H is reserved for derived pairs and commitments",
+        )
+    } else {
+        None
+    }
+}
+
 /// Refuses the derivation labels that would collide with a key commitment or with the halves
-/// of a derived pair (see [`dkdf`]).
+/// of a derived pair (see [`dkdf`]). Labels are compile-time constants from [`labels`], so a
+/// refusal is a programming error; [`try_dkdf`], [`try_dkdf_split`] and [`try_dkdf_pair`]
+/// return it as [`Error::InvalidLabel`] instead.
 fn check_derivation_label(input: &[u8], label: &str) {
-    assert!(
-        !labels::COMMITMENT_LABELS.contains(&label),
-        "a commitment label never serves as a derivation label"
-    );
-    assert!(
-        !(input.is_empty() && labels::is_reserved_derivation(label)),
-        "a registered label followed by -K or -H is reserved for derived pairs and commitments"
-    );
+    if let Some(why) = derivation_label_error(input, label, labels::MAX_LEN) {
+        panic!("{why}");
+    }
+}
+
+/// Like [`dkdf`], but returns [`Error::InvalidLabel`] for a refused label instead of panicking.
+pub fn try_dkdf(key: &KeyPair, input: &[u8], label: &str) -> Result<Zeroizing<[u8; HALF_LEN]>> {
+    match derivation_label_error(input, label, labels::MAX_LEN) {
+        Some(why) => Err(Error::InvalidLabel(why)),
+        None => Ok(dual_prf(key, input, input, label)),
+    }
+}
+
+/// Like [`dkdf_split`], but returns [`Error::InvalidLabel`] for a refused label instead of
+/// panicking.
+pub fn try_dkdf_split(
+    key: &KeyPair,
+    x_k: &[u8; HALF_LEN],
+    x_h: &[u8; HALF_LEN],
+    label: &str,
+) -> Result<Zeroizing<[u8; HALF_LEN]>> {
+    match derivation_label_error(x_k, label, labels::MAX_LEN) {
+        Some(why) => Err(Error::InvalidLabel(why)),
+        None => Ok(dual_prf(key, x_k, x_h, label)),
+    }
+}
+
+/// Like [`dkdf_pair`], but returns [`Error::InvalidLabel`] for a refused label instead of
+/// panicking.
+pub fn try_dkdf_pair(key: &KeyPair, input: &[u8], label: &str) -> Result<KeyPair> {
+    let max = labels::MAX_LEN - labels::PAIR_K_SUFFIX.len();
+    match derivation_label_error(input, label, max) {
+        Some(why) => Err(Error::InvalidLabel(why)),
+        None => Ok(dkdf_pair(key, input, label)),
+    }
 }
 
 /// Derives 32 bytes with a separate fixed-length input for each construction (see the white paper):
@@ -1219,5 +1265,53 @@ mod tests {
         assert_ne!(first, keyed);
         assert!(!first.is_zero());
         assert_ne!(first.k, first.h);
+    }
+}
+
+#[cfg(test)]
+mod try_label_tests {
+    use super::*;
+
+    #[test]
+    fn fallible_derivations_refuse_without_panicking() {
+        let key = KeyPair::zero();
+        let long = "L".repeat(labels::MAX_LEN + 1);
+        assert!(matches!(
+            try_dkdf(&key, b"x", &long),
+            Err(Error::InvalidLabel(_))
+        ));
+        assert!(matches!(
+            try_dkdf_split(&key, &[0; HALF_LEN], &[0; HALF_LEN], &long),
+            Err(Error::InvalidLabel(_))
+        ));
+        let near = "L".repeat(labels::MAX_LEN - 1);
+        assert!(matches!(
+            try_dkdf_pair(&key, b"x", &near),
+            Err(Error::InvalidLabel(_))
+        ));
+        for c in labels::COMMITMENT_LABELS {
+            assert!(matches!(
+                try_dkdf(&key, b"x", c),
+                Err(Error::InvalidLabel(_))
+            ));
+        }
+        let reserved = [labels::STORAGE, labels::PAIR_K_SUFFIX].concat();
+        assert!(matches!(
+            try_dkdf(&key, b"", &reserved),
+            Err(Error::InvalidLabel(_))
+        ));
+    }
+
+    #[test]
+    fn fallible_derivations_match_the_infallible_ones() {
+        let key = KeyPair::zero();
+        assert_eq!(
+            *try_dkdf(&key, b"in", labels::STORAGE).unwrap(),
+            *dkdf(&key, b"in", labels::STORAGE)
+        );
+        assert_eq!(
+            try_dkdf_pair(&key, b"in", labels::WINDOW).unwrap(),
+            dkdf_pair(&key, b"in", labels::WINDOW)
+        );
     }
 }

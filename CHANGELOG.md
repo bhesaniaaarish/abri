@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1 (14 December 2026)
+
+Security hardening from an external source review. The wire format, the record layout and every key derivation are unchanged; records sealed by 0.1.0 open with 0.1.1 and the reverse.
+
+- Weave: the public `weave_encaps`, `weave_encaps_sequential` and `weave_decaps` refuse a weave with no strand and no relationship secret, whose key would come from the public header alone (the record API already refused it). They also refuse more than 16 strands and run on at most 8 threads, bounded by the host's parallelism, instead of one thread per strand.
+- Streams: a receiver refuses a message too far ahead of its replay window before deriving keys and decrypting (new `ReplayStore::check_ahead`, implemented by `MemoryReplayStore`; the default keeps older stores working). The atomic check at commit stays.
+- `StreamAcceptor::restore` refuses state that exceeds the configured capacity, repeats a handshake, or would overflow the live map, and restores nothing then.
+- Fallible forms for code that builds labels or layer counts at run time: `try_dkdf`, `try_dkdf_split` and `try_dkdf_pair` return `Error::InvalidLabel`; `CascadeKeys::try_derive_layers` and `try_derive_wrap_layers` refuse unsupported layer counts. Record sealing and opening use the checked layer forms.
+- Documentation: the session identifier of a stream window separates replay state but is not a key input, so every window needs a fresh secret; the exact size bound of a stream head is stated.
+- Regression tests for each change.
+
 ## 0.1.0 (14 December 2026)
 
 Initial research release.
