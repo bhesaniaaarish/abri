@@ -255,14 +255,8 @@ impl BatchProof {
                     "batch proof length does not match its position",
                 ));
             }
-            let path = flat
-                .chunks_exact(NODE_LEN)
-                .map(|c| {
-                    let mut node = [0u8; NODE_LEN];
-                    node.copy_from_slice(c);
-                    node
-                })
-                .collect();
+            // The length check above guarantees no remainder.
+            let path = flat.as_chunks::<NODE_LEN>().0.to_vec();
             Ok(Self { index, size, path })
         })
     }
