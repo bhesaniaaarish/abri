@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve from crates.io (the vendored source replacement is for offline builds)
+        run: rm -f .cargo/config.toml
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check advisories licenses bans sources
@@ -46,7 +48,9 @@ jobs:
           rustup toolchain install stable --profile minimal && rustup default stable
           cargo install cargo-audit --locked
       - name: Audit Cargo.lock
-        run: cargo audit --deny warnings
+        run: |
+          cargo audit --deny warnings
+          cargo audit --deny warnings --file fuzz/Cargo.lock
 
   kat-files:
     name: Vendored known-answer files match their recorded SHA-256
@@ -68,6 +72,8 @@ jobs:
       PROPTEST_CASES: "4"
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve from crates.io (the vendored source replacement is for offline builds)
+        run: rm -f .cargo/config.toml
       - name: Install nightly Rust with Miri
         run: |
           rustup toolchain install nightly --profile minimal --component miri,rust-src

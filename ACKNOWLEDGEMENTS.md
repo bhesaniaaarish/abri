@@ -43,6 +43,8 @@ enabled. "Role" marks the crates that workspace crates use directly.
 | aes-gcm | 0.11.1 | Apache-2.0 OR MIT | direct | https://github.com/RustCrypto/AEADs |
 | aho-corasick | 1.1.5 | Unlicense OR MIT | indirect | https://github.com/BurntSushi/aho-corasick |
 | argon2 | 0.6.0 | MIT OR Apache-2.0 | direct | https://github.com/RustCrypto/password-hashes |
+| ascon-aead | 0.6.1 | Apache-2.0 OR MIT | direct | https://github.com/sebastinas/ascon-aead/tree/main/ascon-aead |
+| ascon-core | 0.5.1 | Apache-2.0 OR MIT | indirect | https://github.com/sebastinas/ascon-aead/tree/main/ascon-core |
 | autocfg | 1.5.1 | Apache-2.0 OR MIT | indirect | https://github.com/cuviper/autocfg |
 | base16ct | 1.0.0 | Apache-2.0 OR MIT | indirect | https://github.com/RustCrypto/formats |
 | base64ct | 1.8.3 | Apache-2.0 OR MIT | indirect | https://github.com/RustCrypto/formats |
@@ -63,6 +65,7 @@ enabled. "Role" marks the crates that workspace crates use directly.
 | cmov | 0.5.4 | Apache-2.0 OR MIT | indirect | https://github.com/RustCrypto/utils |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT | indirect | https://github.com/RustCrypto/formats |
 | core-models | 0.0.7 | Apache-2.0 | indirect | https://github.com/cryspen/libcrux |
+| core_detect | 1.0.0 | MIT/Apache-2.0 | indirect | https://github.com/thomcc/core_detect |
 | cpubits | 0.1.1 | MIT OR Apache-2.0 | indirect | https://github.com/RustCrypto/utils |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 | indirect | https://github.com/RustCrypto/utils |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 | indirect | https://github.com/RustCrypto/utils |
@@ -145,7 +148,7 @@ enabled. "Role" marks the crates that workspace crates use directly.
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | indirect | https://github.com/rust-num/num-traits |
 | p256 | 0.14.0 | Apache-2.0 OR MIT | direct | https://github.com/RustCrypto/elliptic-curves |
 | p384 | 0.14.0 | Apache-2.0 OR MIT | direct, tests | https://github.com/RustCrypto/elliptic-curves |
-| p521 | 0.14.0 | Apache-2.0 OR MIT | indirect | https://github.com/RustCrypto/elliptic-curves |
+| p521 | 0.14.1 | Apache-2.0 OR MIT | indirect | https://github.com/RustCrypto/elliptic-curves |
 | password-hash | 0.6.1 | MIT OR Apache-2.0 | indirect | https://github.com/RustCrypto/traits |
 | pastey | 0.2.3 | MIT OR Apache-2.0 | indirect | https://github.com/as1100k/pastey |
 | phc | 0.6.1 | Apache-2.0 OR MIT | indirect | https://github.com/RustCrypto/formats |
@@ -160,12 +163,14 @@ enabled. "Role" marks the crates that workspace crates use directly.
 | proc-macro-error-attr2 | 2.0.0 | MIT OR Apache-2.0 | indirect | https://github.com/GnomedDev/proc-macro-error-2 |
 | proc-macro-error2 | 2.0.1 | MIT OR Apache-2.0 | indirect | https://github.com/GnomedDev/proc-macro-error-2 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | indirect | https://github.com/dtolnay/proc-macro2 |
+| proptest | 1.12.0 | MIT OR Apache-2.0 | tests | https://github.com/proptest-rs/proptest |
 | quote | 1.0.47 | MIT OR Apache-2.0 | indirect | https://github.com/dtolnay/quote |
 | r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | indirect | https://github.com/r-efi/r-efi |
 | rand | 0.10.5 | MIT OR Apache-2.0 | indirect | https://github.com/rust-random/rand |
 | rand | 0.8.8 | MIT OR Apache-2.0 | indirect | https://github.com/rust-random/rand |
 | rand_core | 0.10.1 | MIT OR Apache-2.0 | direct | https://github.com/rust-random/rand_core |
 | rand_core | 0.6.4 | MIT OR Apache-2.0 | direct | https://github.com/rust-random/rand |
+| rand_xorshift | 0.5.0 | MIT OR Apache-2.0 | indirect | https://github.com/rust-random/rngs |
 | regex | 1.13.2 | MIT OR Apache-2.0 | indirect | https://github.com/rust-lang/regex |
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 | indirect | https://github.com/rust-lang/regex |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 | indirect | https://github.com/rust-lang/regex |
@@ -178,7 +183,7 @@ enabled. "Role" marks the crates that workspace crates use directly.
 | serde | 1.0.230 | MIT OR Apache-2.0 | direct | https://github.com/serde-rs/serde |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 | indirect | https://github.com/serde-rs/serde |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 | indirect | https://github.com/serde-rs/serde |
-| serde_json | 1.0.157 | MIT OR Apache-2.0 | indirect | https://github.com/serde-rs/json |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | tests | https://github.com/serde-rs/json |
 | serde_spanned | 1.1.3 | MIT OR Apache-2.0 | indirect | https://github.com/toml-rs/toml |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 | indirect | https://github.com/RustCrypto/hashes |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 | direct, tests | https://github.com/RustCrypto/hashes |
@@ -204,6 +209,7 @@ enabled. "Role" marks the crates that workspace crates use directly.
 | toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | indirect | https://github.com/toml-rs/toml |
 | toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | indirect | https://github.com/toml-rs/toml |
 | typenum | 1.20.1 | MIT OR Apache-2.0 | indirect | https://github.com/paholg/typenum |
+| unarray | 0.1.4 | MIT OR Apache-2.0 | indirect | https://github.com/cameron1024/unarray |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | indirect | https://github.com/dtolnay/unicode-ident |
 | universal-hash | 0.6.1 | MIT OR Apache-2.0 | indirect | https://github.com/RustCrypto/traits |
 | uuid | 1.29.3 | Apache-2.0 OR MIT | indirect | https://github.com/uuid-rs/uuid |
@@ -225,13 +231,13 @@ enabled. "Role" marks the crates that workspace crates use directly.
 
 ## License summary
 
-184 third-party crates; every license is permissive and compatible with Apache-2.0 (a crate offered under several licenses is used under a permissive one).
+190 third-party crates; every license is permissive and compatible with Apache-2.0 (a crate offered under several licenses is used under a permissive one).
 
-- MIT OR Apache-2.0: 85
-- Apache-2.0 OR MIT: 44
+- MIT OR Apache-2.0: 88
+- Apache-2.0 OR MIT: 46
 - Apache-2.0: 25
 - MIT: 9
-- MIT/Apache-2.0: 6
+- MIT/Apache-2.0: 7
 - BSD-3-Clause: 4
 - Unlicense OR MIT: 2
 - BSD-2-Clause OR Apache-2.0 OR MIT: 2

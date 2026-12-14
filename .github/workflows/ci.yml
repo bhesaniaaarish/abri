@@ -66,8 +66,9 @@ jobs:
       - name: vendor/ equals the output of cargo vendor (needs the network, only here)
         run: |
           cargo vendor --locked --config 'net.offline=false' /tmp/vendor-check > /tmp/vendor-config.toml
+          python3 -I scripts/vendor_fixup.py /tmp/vendor-check
           diff -r vendor /tmp/vendor-check
-          diff <(grep -v '^$' .cargo/config.toml) <(grep -v '^$' /tmp/vendor-config.toml)
+          diff <(grep -v -e '^$' -e '^#' .cargo/config.toml) <(grep -v -e '^$' -e '^#' /tmp/vendor-config.toml | sed 's|directory = "/tmp/vendor-check"|directory = "vendor"|')
         env:
           CARGO_NET_OFFLINE: "false"
 
@@ -132,10 +133,30 @@ jobs:
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        if: runner.os != 'Windows'
+      # Windows cannot store the vendored file hbs-lms/src/hss/aux.rs (AUX is a
+      # reserved device name), so on Windows the tree is checked out without
+      # vendor/ and the locked dependencies come from crates.io instead.
+      - uses: actions/checkout@v4
+        if: runner.os == 'Windows'
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/vendor/
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Test offline
+      - name: Test offline (vendored sources)
+        if: runner.os != 'Windows'
         run: cargo test --workspace --all-features --offline --locked
+      - name: Test (locked dependencies from crates.io)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CARGO_NET_OFFLINE: "false"
+        run: |
+          rm -f .cargo/config.toml
+          cargo test --workspace --all-features --locked
 
   redteam:
     name: Red team (release) and mutation matrix
