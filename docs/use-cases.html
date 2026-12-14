@@ -1,0 +1,1762 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Aarish Bhesania -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abri use cases: where break-survivable cryptography fits | Abri by Aarish Bhesania</title>
+<meta name="description" content="Where Abri fits: long-lived archives, payments, messaging, backups and any data that must stay confidential after today's public-key algorithms fall.">
+<meta name="author" content="Aarish Bhesania">
+<meta name="keywords" content="Abri, post-quantum cryptography, break-survivable encryption, hybrid KEM, ML-KEM, FrodoKEM, ML-DSA, Rust cryptography, quantum-safe, crypto agility, Aarish Bhesania">
+<link rel="canonical" href="https://bhesaniaaarish.github.io/abri/use-cases.html">
+<meta property="og:title" content="Abri use cases: where break-survivable cryptography fits">
+<meta property="og:description" content="Where Abri fits: long-lived archives, payments, messaging, backups and any data that must stay confidential after today's public-key algorithms fall.">
+<meta property="og:image" content="https://bhesaniaaarish.github.io/abri/brand/abri-social.png">
+<meta property="og:url" content="https://bhesaniaaarish.github.io/abri/use-cases.html">
+<meta property="og:type" content="article">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="brand/abri-emblem-512.png">
+<style>
+body{margin:0;background:#0e1b2a;color:#dfe7f1;font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+nav{position:sticky;top:0;background:rgba(14,27,42,.92);backdrop-filter:blur(10px);border-bottom:1px solid #22364d}
+nav div{max-width:960px;margin:auto;padding:0 20px;height:56px;display:flex;align-items:center;gap:18px;font-size:14px}
+nav img{width:28px;height:28px;border-radius:50%}nav b{color:#fff;margin-right:auto}
+a{color:#e3c53a}main{max-width:960px;margin:auto;padding:24px 20px 80px}
+h1,h2,h3{color:#fff;line-height:1.25}h2{border-bottom:1px solid #22364d;padding-bottom:6px;margin-top:2.2em}
+table{border-collapse:collapse;width:100%;display:block;overflow-x:auto;font-size:14px;margin:1em 0}
+th{background:#16283d;color:#fff;text-align:left}th,td{padding:8px 10px;border-bottom:1px solid #22364d;vertical-align:top}
+code{font:13px/1.5 ui-monospace,Consolas,monospace;background:#0a1420;padding:1px 4px;border-radius:4px}
+pre{background:#0a1420;border:1px solid #22364d;border-radius:8px;padding:14px;overflow-x:auto}pre code{padding:0}
+img{max-width:100%;height:auto;background:#fff;border-radius:8px}blockquote{border-left:3px solid #e3c53a;margin:1em 0;padding:0 16px;color:#b9c7d8}
+footer{border-top:1px solid #22364d;padding:24px 20px;text-align:center;font-size:13px;color:#8da0b6}
+</style>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"Abri use cases: where break-survivable cryptography fits","description":"Where Abri fits: long-lived archives, payments, messaging, backups and any data that must stay confidential after today's public-key algorithms fall.","author":{"@type":"Person","name":"Aarish Bhesania","url":"https://github.com/bhesaniaaarish"},"url":"https://bhesaniaaarish.github.io/abri/use-cases.html","image":"https://bhesaniaaarish.github.io/abri/brand/abri-social.png","license":"https://www.apache.org/licenses/LICENSE-2.0","about":"Post-quantum and break-survivable cryptography"}
+</script>
+</head>
+<body>
+<nav><div><img src="brand/abri-emblem-512.png" alt="Abri emblem"><b>Abri</b><a href="./">Home</a><a href="whitepaper.html">White paper</a><a href="attacks-tested.html">Attacks tested</a><a href="use-cases.html">Use cases</a><a href="https://github.com/bhesaniaaarish/abri">GitHub</a></div></nav>
+<main>
+<h1 id="use-cases-of-the-abri-facade">Use cases of the Abri facade</h1>
+<p>Six use cases ship as runnable examples of the <code>abri</code>
+crate, beside two integration examples (<code>trust_anchor</code>,
+<code>persistent_replay_store</code>). Each section names the preset and
+intent, shows the flow as a Mermaid diagram, lists the exact algorithms
+used at every step (what seals with, what opens with), gives the sizes
+that the examples print, and explains how to plug the use case into an
+existing system.</p>
+<p>Payment examples use generic terms only: payer app, payment switch
+and beneficiary bank. The beneficiary bank may be the payer's own bank
+in many networks, and the same code applies.</p>
+<p>Run any example offline with:</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> run <span class="at">--release</span> <span class="at">--example</span> <span class="op">&lt;</span>name<span class="op">&gt;</span> -p abri</span></code></pre></div>
+<table>
+<thead>
+<tr class="header">
+<th>Example</th>
+<th>Preset</th>
+<th>Intents</th>
+<th>Profile</th>
+<th>Run time (release build, measured on a 4-core cloud virtual
+machine)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>payment_otp</code></td>
+<td>Payments</td>
+<td><code>payment-otp</code> (signed, single use),
+<code>payment-instruction</code></td>
+<td>Compact, Default</td>
+<td>0.1 s</td>
+</tr>
+<tr class="even">
+<td><code>pii_storage</code></td>
+<td>SecureStorage</td>
+<td><code>pii-record</code></td>
+<td>Maximum</td>
+<td>0.2 s</td>
+</tr>
+<tr class="odd">
+<td><code>api_payloads</code></td>
+<td>ApiTraffic</td>
+<td><code>api-window</code></td>
+<td>Compact</td>
+<td>0.1 s</td>
+</tr>
+<tr class="even">
+<td><code>password_storage</code></td>
+<td>Passwords</td>
+<td><code>password-pepper</code></td>
+<td>Maximum</td>
+<td>0.6 s</td>
+</tr>
+<tr class="odd">
+<td><code>backup_archive</code></td>
+<td>Backups</td>
+<td><code>backup-archive</code></td>
+<td>Maximum</td>
+<td>1.4 s</td>
+</tr>
+<tr class="even">
+<td><code>realtime_switch</code></td>
+<td>Payments</td>
+<td><code>payment-notice</code></td>
+<td>Compact raised to Default</td>
+<td>1.3 s</td>
+</tr>
+<tr class="odd">
+<td><code>trust_anchor</code></td>
+<td>Payments</td>
+<td><code>payment-otp</code></td>
+<td>Compact</td>
+<td>0.5 s</td>
+</tr>
+<tr class="even">
+<td><code>persistent_replay_store</code></td>
+<td>none (stream receiver state)</td>
+<td>none</td>
+<td>none</td>
+<td>0.01 s</td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-common-building-blocks">1. Common building blocks</h2>
+<h3 id="11-the-api">1.1 The API</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Call</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Identity::generate(id)</code>,
+<code>Identity::generate_for(id, &amp;[Profile])</code></td>
+<td>Create keys: one key pair per strand of the chosen profiles (with
+their standby strands) and an operational signing key.</td>
+</tr>
+<tr class="even">
+<td><code>Engine::export_public(&amp;Identity)</code>,
+<code>Identity::export_public()</code></td>
+<td>Produce the <code>PeerBundle</code>: public keys, a validity time
+and a self-signature, made on the ML-DSA engine the policy permits (the
+<code>Identity</code> method uses the twin engine and no policy). Safe
+to publish; pin <code>PeerBundle::fingerprint()</code> out of band.
+<code>Engine::verify_bundle</code> re-checks a received bundle under the
+policy.</td>
+</tr>
+<tr class="odd">
+<td><code>Identity::save(path, passphrase)</code>,
+<code>Identity::load(path, passphrase)</code></td>
+<td>Store the identity encrypted: Argon2id (RFC 9106) derives a key pair
+from the pass phrase, and the cascade AEAD protects the content.</td>
+</tr>
+<tr class="even">
+<td><code>Engine::seal(intent, &amp;[PeerBundle], data)</code></td>
+<td>Record mode: seal to one or more recipients.</td>
+</tr>
+<tr class="odd">
+<td><code>Engine::seal_detailed(intent, &amp;[PeerBundle], data)</code></td>
+<td>As <code>seal</code>, and also returns the <code>Guarantee</code> of
+the record: <code>SecretStrand</code> when every wrap carries a
+relationship secret, <code>PublicKeyOnly</code> when any wrap rests on
+the public-key strands alone (first contact, or Compact with no secret
+provisioned). It is computed from the strands and first-contact flag
+that the engine weaves, not by reading the envelope.
+<code>seal_with_detailed</code>, <code>seal_signed_with_detailed</code>
+and <code>seal_authority_signed_with_detailed</code> do the same for the
+other seals, and <code>StreamSealed::guarantee</code> for streams.
+<code>seal</code> and the other existing calls are unchanged.</td>
+</tr>
+<tr class="even">
+<td><code>Engine::seal_signed(intent, &amp;Identity, &amp;[PeerBundle], data)</code></td>
+<td>Record mode with the sender's content signature, which every
+recipient can verify.</td>
+</tr>
+<tr class="odd">
+<td><code>AuthorityKey</code>,
+<code>Engine::seal_authority_signed(intent, &amp;AuthorityKey, &amp;[PeerBundle], data)</code></td>
+<td>Content signature by an authority composite (ML-DSA, SLH-DSA, ECDSA
+P-384), valid in worst-case authenticity mode; required with
+<code>Expect::signed_by_authority</code>.</td>
+</tr>
+<tr class="even">
+<td><code>Engine::open(&amp;Identity, envelope, &amp;Expect)</code></td>
+<td>Open a record of an expected intent
+(<code>Expect::intent("payment-otp")</code>), optionally from a required
+signer (<code>Expect::signed_by</code>) and with first contact only when
+allowed (<code>Expect::allow_first_contact</code>). Returns an
+<code>Opened</code>: the plaintext and the intent, mailbox, relationship
+with the peer label it was installed for, epoch, strands, the profile
+that the strands meet under the receiver's policy (<code>None</code>
+when they meet none, under advisory skew), the profile the header
+claims, and the signer that authenticated it;
+<code>Opened::guarantee()</code> gives the <code>Guarantee</code> that
+the record actually met, the same answer that <code>seal_detailed</code>
+gave the sender. Every failure is <code>Error::OpenFailed</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>Engine::rewrap(&amp;Identity, envelope, &amp;Expect, &amp;[PeerBundle])</code></td>
+<td>Replace the wraps without decrypting the data (payment switch hop,
+Pattern B). It carries the masked payload, so it needs a record sealed
+under an independent <code>PadSecret</code> shared by the sender and the
+final recipient; a relationship-pad record is refused with
+<code>PadNotCarriable</code>. <code>Engine::rewrap_remask</code> is the
+owner's re-wrap (key rotation, moving data to another mailbox); never
+opens Compromised strands (<code>Engine::migrate_rewrap</code> is for
+the migration orchestrator).</td>
+</tr>
+<tr class="even">
+<td><code>Engine::seal_stream</code>,
+<code>Engine::open_stream_into</code> with <code>FileSink</code> or
+<code>MemorySink</code>, <code>Engine::open_stream_to_file</code>,
+<code>Engine::open_stream</code></td>
+<td>Seal from any <code>Read</code> to any <code>Write</code> chunk by
+chunk, in memory that does not depend on the size; open without
+releasing any plaintext before the whole stream is verified: into a file
+that appears only then, into a bounded buffer, or to any
+<code>Write</code> from a seekable input read twice (section 6).</td>
+</tr>
+<tr class="odd">
+<td><code>KeyStore</code>, <code>FileKeyStore</code>,
+<code>MemoryKeyStore</code>, <code>Engine::with_key_store</code></td>
+<td>Identities, relationship secrets and peer bundles behind a trait;
+HSM or key service integration in section 1.8.</td>
+</tr>
+<tr class="even">
+<td><code>StreamSession::initiate</code>,
+<code>StreamSession::accept</code>, <code>StreamAcceptor</code></td>
+<td>Stream mode for API traffic: one weave per window, single-use
+handshakes, shared replay stores, window limits.</td>
+</tr>
+<tr class="odd">
+<td><code>Engine::seal_field</code>, <code>Engine::open_field</code>,
+<code>BlindIndexKey</code>, <code>HoneyLedger</code></td>
+<td>Field-level protection of personal data (values padded to length
+buckets).</td>
+</tr>
+<tr class="even">
+<td><code>PasswordStore</code></td>
+<td>Argon2id password hashes with a protected pepper.</td>
+</tr>
+<tr class="odd">
+<td><code>ArchiveAuthority</code>,
+<code>Engine::census_register</code></td>
+<td>Evidence records and the census ledger for backups.</td>
+</tr>
+<tr class="even">
+<td><code>Engine::observe(signal, impl)</code></td>
+<td>Detection hook: apply a policy signal as safe actions.</td>
+</tr>
+<tr class="odd">
+<td><code>Engine::sign_advisory(adv, &amp;[(i, &amp;AuthorityKey)])</code>,
+<code>Engine::apply_authority_advisory(adv, issuers, m)</code></td>
+<td>Policy advisories signed by M of N distinct authority-composite
+issuers (2M &gt; N, hash-based component required), signed and verified
+on the ML-DSA engine the policy permits (<code>sign_advisory</code>
+without an engine uses the twin).</td>
+</tr>
+<tr class="even">
+<td><code>AnchorPin</code>, <code>TrustAnchor</code>,
+<code>Engine::with_trust_anchor</code>,
+<code>Engine::advance_trust_anchor_with_entries</code>,
+<code>Engine::apply_certified_advisory</code></td>
+<td>Resolve bundles, signers, advisory issuers, record and archive keys
+and re-wrap targets through the certified state of a pinned key event
+log (section 1.6).</td>
+</tr>
+<tr class="odd">
+<td><code>Engine::archive</code>, <code>Engine::verify_evidence</code>,
+<code>Engine::verify_migration</code>,
+<code>Engine::verify_erasure</code></td>
+<td>Evidence and lifecycle records at the engine's time, checked against
+the trust anchor when one is configured.</td>
+</tr>
+<tr class="even">
+<td><code>Engine::endorse</code>,
+<code>Engine::endorse_authority</code>,
+<code>Engine::verify_endorsed</code>,
+<code>Engine::verify_endorsed_authority</code></td>
+<td>Endorsements under the policy (operational endorsements refused in
+worst-case mode), signed and verified on the ML-DSA engine the policy
+permits.</td>
+</tr>
+<tr class="odd">
+<td><code>Preset</code>, <code>default_policy</code>,
+<code>default_intents</code></td>
+<td>Intents per kind of system, and the default policy.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="12-profiles-and-default-intents">1.2 Profiles and default
+intents</h3>
+<p>An intent is a named data class with a profile and a secrecy
+lifetime. The default intents are <code>compact</code> (Compact, 30
+days, allowed at first contact), <code>default</code> (Default, 10
+years) and <code>maximum</code> (Maximum, 30 years). Maximum and
+<code>payment-otp</code> records use three cascade layers (AES-256-GCM,
+ChaCha20-Poly1305, Ascon-AEAD128), because the third layer is measured
+at +195 percent for 1 MiB and is kept for them only. The secret strand
+is mandatory for the Default and Maximum profiles: the engine refuses to
+seal without it, and first contact may seal only Compact data with a
+secrecy lifetime of at most one year. The profile horizon applies as an
+error: the engine refuses to seal when the seal time plus the secrecy
+lifetime passes the horizon of the profile.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Profile</th>
+<th>Strands woven</th>
+<th>Counted floor (families, groups)</th>
+<th>Horizon</th>
+<th>Operational signature</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Compact</td>
+<td>ML-KEM-768, DHKEM(P-384, HKDF-SHA384), secret strand when
+provisioned. Standby: FrodoKEM-976.</td>
+<td>2, 2</td>
+<td>2031-01-01</td>
+<td>ML-DSA-65 with ECDSA P-384 (RFC 10073)</td>
+</tr>
+<tr class="even">
+<td>Default</td>
+<td>ML-KEM-768, FrodoKEM-976, HQC-3 (Candidate), DHKEM(P-384,
+HKDF-SHA384), secret strand. Standby: Classic McEliece-6960119 (cargo
+feature <code>mceliece</code>).</td>
+<td>3, 3</td>
+<td>2046-01-01</td>
+<td>ML-DSA-65 with ECDSA P-384</td>
+</tr>
+<tr class="odd">
+<td>Maximum</td>
+<td>ML-KEM-1024, FrodoKEM-1344, HQC-5 (Candidate), DHKEM(P-384,
+HKDF-SHA384), secret strand. Standby: Classic McEliece-6960119.</td>
+<td>3, 4</td>
+<td>2076-01-01</td>
+<td>ML-DSA-87 with ECDSA P-384</td>
+</tr>
+</tbody>
+</table>
+<p>A Candidate strand (HQC) is woven but never counted toward the floor
+until an advisory marks it Active. The secret strand counts as the
+Symmetric family.</p>
+<p>Which theorem covers which profile: the worst-case guarantee of the
+white paper (Theorem 1(a): the data key is masked by a pad that no
+strand carries, so confidentiality survives the break of every
+public-key family while the pad key is not stolen) covers only wraps
+that carry a pad, which Default and Maximum always do. A Compact wrap
+without a provisioned secret, including every first-contact
+(<code>no_pad</code>) wrap, is outside Theorem 1(a): it is secure only
+while ML-KEM-768 or DHKEM(P-384) is (Theorem 2), so a quantum computer
+together with a module-lattice break opens it. Compact is the profile a
+new integration reaches first; provision the secret strand before
+relying on Compact for anything that must outlive a break. The sender is
+told which case it got: <code>Engine::seal_detailed</code> returns
+<code>Guarantee::PublicKeyOnly</code> for exactly the wraps outside
+Theorem 1(a) (Compact, no secret provisioned, first contact allowed,
+short secrecy lifetime; Default and Maximum refuse to seal without the
+secret, so they never return it), and <code>abri seal</code> prints a
+warning to standard error in that case. Check the guarantee in code that
+must not weaken silently:
+<code>let (envelope, guarantee) = engine.seal_detailed(...)?; assert_eq!(guarantee, Guarantee::SecretStrand);</code>.</p>
+<p>Choose the profile by how long the data must stay secret (white
+paper, Section 5.6):</p>
+<table>
+<thead>
+<tr class="header">
+<th>Data lifetime</th>
+<th>Profile</th>
+<th>Required with it</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Minutes to hours (a one-time password, a session key)</td>
+<td>Compact is acceptable</td>
+<td>A record replay store or your own set of record identifiers; a short
+intent lifetime; first contact refused by <code>payment-otp</code> and
+otherwise allowed only explicitly; the secret strand provisioned as soon
+as the relationship exists</td>
+</tr>
+<tr class="even">
+<td>Days to a year (payment instructions, personal data in transit)</td>
+<td>Default</td>
+<td>The secret strand installed out of band; re-wrap on receipt; record
+replay protection</td>
+</tr>
+<tr class="odd">
+<td>Years to decades (records that cannot be re-encrypted later)</td>
+<td>Maximum</td>
+<td>The secret and the storage secret in separate custody; a re-wrap
+cadence shorter than the profile horizon; an accepted migration plan for
+the day FrodoKEM or HQC breaks</td>
+</tr>
+</tbody>
+</table>
+<p>Envelope sizes show the profile to anyone who sees the traffic (a
+wrap with the secret strand is about 1.4 KB in Compact, 26 KB in Default
+and 38 KB in Maximum) and the body length shows the plaintext length;
+pad sensitive bodies if their length matters.</p>
+<h3 id="13-what-seal-does">1.3 What <code>seal</code> does</h3>
+<p>For every recipient the engine asks the policy for the strands
+(profile, states, Holds, enabled standby strands), then:</p>
+<ol type="1">
+<li>Draws a random 64-byte data key pair (two independent 256-bit
+halves).</li>
+<li>Encapsulates to every strand of the recipient: ML-KEM
+(libcrux-ml-kem, cross-checked by RustCrypto ml-kem, fail closed on
+disagreement), FrodoKEM salted with AES, HQC, DHKEM(P-384, HKDF-SHA384)
+per RFC 9180.</li>
+<li>Weaves the shared secrets:
+<code>T = lp("ABRI-KEM-v3") || header core || for each strand lp(ss) || lp(ct) || lp(digest of the encapsulation key)</code>,
+<code>k1 = SHA3-256(T)</code>, <code>k2 = SHA-512/256(T)</code>, and the
+weave key pair is
+<code>KMAC256(secret.k, k1) XOR HMAC-SHA-512(secret.h, k2)</code> for
+each half. The secret strand is the relationship secret pair that keys
+the weave. Without it (first contact) the pair is zero, the wrap is
+flagged and carries pad kind 0 and the record flag
+<code>no_pad</code>.</li>
+<li>Masks the data key pair with a pad that no strand carries
+(<code>mu = D XOR pi</code>, <code>pi</code> derived from the
+relationship secret, or from an independent pad secret when one is
+installed, and bound to the record identifier and the pad epoch), then
+wraps <code>mu</code> under the weave key pair with the cascade:
+AES-256-GCM inside ChaCha20-Poly1305 (Ascon-AEAD128 outermost for
+Maximum and <code>payment-otp</code>), keys from the dual KDF (KMAC256
+XOR HMAC-SHA-512) under distinct labels. A wrapped key is 64 bytes plus
+one 16-byte tag per layer. First contact has no pad and carries
+<code>D</code> itself.</li>
+<li>Commits to the data key pair with <code>dcommit</code> (KMAC256 and
+HMAC-SHA-512, 64 bytes) in the header, and, for a signed record, commits
+to the plaintext with a 64-byte <code>digest2</code> value that the
+content signature covers, so a signer cannot later claim another
+plaintext. Both are checked before any plaintext is returned.</li>
+<li>Pads the framed plaintext (to a multiple of the chunk size by
+default, to a size bucket for <code>payment-otp</code>; streams are not
+padded) and encrypts it with the same cascade in 64 KiB chunks (STREAM:
+11-byte chunk counter and a final-flag byte as the nonce).</li>
+</ol>
+<p>The body is sealed first. Each wrap then authenticates, as associated
+data, the digest of the record header (which carries the intent name,
+the profile code, the signature flag and the signer key identifier), the
+digest of the body, the digest of the recipient set and the digest of
+its own strand ciphertexts; its prefix names the recipient and, for a
+wrap with the secret strand, carries a 44-byte locator (a fresh 16-byte
+nonce, a 4-byte keyed hint, keyed per period of 16 epochs, that lets the
+receiver discard foreign locators cheaply, a 16-byte tag and the epoch
+masked, all under the relationship root), the pad kind and the pad
+epoch, instead of the relationship identifier and epoch, so wraps of one
+relationship cannot be linked by an observer; the prefix and the epoch
+enter the weave. A co-recipient that knows the data key can therefore
+neither replace the body nor add or remove a wrap whose relationship
+secret it does not hold. The wrap payload sizes are: Compact 1,281
+bytes, Default 26,051 bytes, Maximum 37,894 bytes (ciphertexts of the
+strands plus the wrapped masked key pair); with framing, a wrap with the
+secret strand takes <code>wrap payload + 72 + L + 2n + 4k</code> bytes
+for <code>n</code> strands (the secret strand included) of which
+<code>k</code> are key encapsulations and a recipient identifier of
+<code>L</code> bytes, that is 1,367 + L in Compact, 26,149 + L in
+Default and 37,992 + L in Maximum; a first-contact wrap takes
+<code>wrap payload + 28 + L + 2n + 4k</code> (1,321 + L in Compact). A
+record adds a header of <code>116 + intent length</code> bytes (128 more
+when signed: the signer identifier and the plaintext commitment), 32
+bytes of salt in a signed body, padding, and 32 bytes per 64 KiB chunk
+(48 with three layers), and the facade envelope adds 9 bytes plus the
+content signature, if any.</p>
+<p><code>open</code> runs the same steps in the other direction: parse
+once (at most 1,024 wraps, no repeated recipient or strand, at most 64
+MiB by default), check the receiver's expectation (intent, signer, first
+contact), derive the profile that the wrap's strands meet (a header code
+above it is reported in <code>Opened::claimed_profile</code> and as a
+warning, not refused, so advisory skew between sender and receiver never
+blocks an open; the floor decides), find the relationship by recomputing
+the locator tag under every relationship installed for the addressed
+mailbox (a keyed hint over the window of hint periods, one AES-256 block
+and one SHA-256 compression per key, with no early exit, and the tag is
+recomputed only where the hint matched; the bound is
+<code>Engine::with_max_relationship_search</code>; the C interface has
+<code>abri_engine_set_max_relationship_search</code>) and refuse an
+epoch more than 64 ahead of it, then the policy check (a Compromised
+algorithm is refused), decapsulate every strand on an engine whose
+implementation identity may run, weave, unwrap the masked key pair under
+associated data that covers the body actually received and remove the
+pad, check the key commitment, verify the content signature, and only
+then decrypt the chunks. Nothing is returned unless everything
+authenticates, and every failure is the same error.</p>
+<h3 id="14-provisioning-the-secret-strand">1.4 Provisioning the secret
+strand</h3>
+<p>The secret strand never travels by public-key transport.
+<code>SecretStrand::generate()</code> draws the 512-bit secret and a
+random 16-byte relationship identifier (a local handle, never on the
+wire), and derives the relationship root
+<code>R = dkdf_pair(s_0, relationship, "ABRI-REL-ROOT-v1")</code>, which
+the ratchet leaves unchanged and which keys the wrap locator and the
+storage secret. <code>SecretStrand::split()</code> produces two
+components (one share of the secret and the root is uniformly random,
+the other is the secret and the root XOR the first; both carry the
+relationship identifier and epoch). Two custodians carry or enter them
+separately together with the key check value
+(<code>SecretStrand::check_value()</code>, the first 8 bytes of
+<code>dkdf(secret, relationship || root, "ABRI-SECRET-KCV-v1")</code>),
+and <code>SecretStrand::join(a, b, &amp;check_value)</code> rebuilds the
+secret at the destination and refuses a mistyped or tampered component.
+The sender attaches the secret to the recipient's bundle with
+<code>PeerBundle::with_secret</code>, and the recipient installs it with
+<code>Identity::install_secret(peer_label, secret)</code>. An installed
+relationship identifier is never installed again:
+<code>install_secret</code> refuses it with
+<code>Error::RelationshipExists</code>, whatever the epoch, so a
+counterparty that hands over a secret under another sender's identifier
+cannot take over that sender's relationship; a deliberate
+re-provisioning uses
+<code>Identity::replace_secret_for(mailbox, peer_label, secret, &amp;old_check_value)</code>
+with the installed secret's check value
+(<code>Identity::relationships()</code> lists it). The secret ratchets
+forward with <code>Identity::advance_secret(&amp;relationship)</code>:
+the old epoch is destroyed, so re-wrap data before advancing. A receiver
+follows at most 64 epochs in one step. The secret is never part of
+<code>PeerBundle::to_bytes</code>.</p>
+<p><strong>Pad secret, padding and startup report (format version
+6).</strong> A relationship can carry an independent pad secret
+(<code>PadSecret</code>, attached to a peer bundle with
+<code>PeerBundle::with_pad_secret</code> and installed on the recipient
+with <code>Identity::install_pad_secret</code>, found by its pad epoch
+when a wrap opens). It is provisioned out of band like the secret
+strand, has no ratchet, and is replaced by installing a new one; without
+it the pad derives from the relationship secret. Bodies are padded to a
+multiple of the chunk size by default and to size buckets (4 KiB, 64
+KiB, 1 MiB, 8 MiB, then multiples of 8 MiB) for
+<code>payment-otp</code>; <code>Engine::set_padding</code> overrides the
+choice, and streams are not padded. <code>Engine::startup_report</code>
+returns one line for every bound weaker than its default and for padding
+<code>none</code>, and every pinned bound is checked against its
+compiled range when an anchor is built. A storage service keeps its
+blind-index secret in a receiver-only relationship by provisioning, not
+by cryptographic separation: it must never be handed a sending
+strand.</p>
+<p>Each relationship (one sender and one recipient mailbox) has its own
+secret and is bound to the peer label it was installed for. One mailbox
+holds one secret per sender, found through the locator that every wrap
+carries, and <code>Opened::relationship</code> and
+<code>Opened::peer</code> tell the application which sender's secret
+authenticated the data. Aliases (<code>Identity::add_alias</code>)
+remain available for separate mailboxes.</p>
+<h3 id="15-operational-signatures">1.5 Operational signatures</h3>
+<p><code>Identity::sign</code> signs with the RFC 10073 composite
+id-MLDSA65-ECDSA-P384-SHA512 (id-MLDSA87-ECDSA-P384-SHA512 when the
+identity was generated for Maximum). The message passed to RFC 10073 is
+the 128-byte dual digest <code>SHA-512(M) || SHA3-512(M)</code>, so
+SHA-512 alone is not load-bearing. A composite signature is at most
+3,413 bytes (ML-DSA-65) or 4,731 bytes (ML-DSA-87).</p>
+<p>Operational signatures have no hash-based component. Once a signed
+advisory marks a production lattice or elliptic-curve algorithm
+Compromised, the policy is in worst-case authenticity mode and the
+engine neither makes nor accepts them: <code>seal_signed</code> and
+<code>Engine::verify_endorsed</code> return
+<code>Error::OperationalRefused</code>, and an operational
+<code>Expect::signed_by</code> signer no longer counts. Authenticity
+then comes from two paths that survive the break:</p>
+<ul>
+<li>an <code>AuthorityKey</code> (ML-DSA, SLH-DSA and ECDSA P-384, all
+verified): <code>seal_authority_signed</code> with
+<code>Expect::signed_by_authority</code>, <code>endorse_authority</code>
+with <code>Engine::verify_endorsed_authority</code>; an authority
+signature is about 11,300 bytes (ML-DSA-65 suite) or 34,500 bytes
+(ML-DSA-87 suite);</li>
+<li>the pairwise path: a wrap woven under the relationship secret
+authenticates its sender, because each sender has its own relationship;
+the receiver names the relationships it shares with expected senders in
+<code>Expect::authenticated_by_relationship</code>, and
+<code>Opened::pairwise</code> reports it.</li>
+</ul>
+<p>Advisories are always signed with authority keys: the engine requires
+a hash-based component in every issuer signature
+(<code>authority_quorum</code>,
+<code>Engine::apply_authority_advisory</code> without an anchor,
+<code>Engine::apply_certified_advisory</code> with one), so a forged
+quorum of operational signatures can never move the policy.</p>
+<h3 id="16-trust-anchor-the-certified-key-event-log">1.6 Trust anchor:
+the certified key event log</h3>
+<p>A sender seals only to bundles that the recipient's organisation
+certified, and every authority is a delegation that an escape can
+revoke. The controller (an organisation or scheme operator) keeps a key
+event log (<code>abri::kel</code>): it certifies member bundles by
+fingerprint (<code>BundleCertification</code>, kind
+<code>Recipient</code> or <code>Signing</code>), revokes them, and
+delegates keys with a scope: advisory issuers
+(<code>AdvisoryIssuer</code>), and <code>Delegate</code> keys with the
+scopes <code>ABRI-SCOPE-MIGRATION-v1</code>, <code>-ERASURE-</code>,
+<code>-ARCHIVE-</code>, <code>-SIGNER-</code> (authority keys) and
+<code>-REWRAP-</code> (the bundle fingerprint of a re-wrap target).
+Witnesses certify checkpoints; only events that a certified checkpoint
+covers count.</p>
+<div class="sourceCode" id="cb2"><pre
+class="sourceCode rust"><code class="sourceCode rust"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">// The controller identifier comes out of band (never from the log file itself).</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">let</span> pin <span class="op">=</span> <span class="pp">AnchorPin::</span>new(controller_id)<span class="op">;</span>                  <span class="co">// bounds: V &lt;= 1 day, D * P &gt;= 1 hour</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="kw">let</span> anchor <span class="op">=</span> <span class="pp">TrustAnchor::</span>from_log_file(<span class="op">&amp;</span>log_bytes<span class="op">,</span> engine<span class="op">.</span>now()<span class="op">?,</span> <span class="op">&amp;</span>pin)<span class="op">?;</span>   <span class="co">// or from_kel, new</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="kw">let</span> engine <span class="op">=</span> <span class="pp">Engine::</span>new()<span class="op">.</span>with_trust_anchor(anchor)<span class="op">?;</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>engine<span class="op">.</span>seal(<span class="st">&quot;payment-otp&quot;</span><span class="op">,</span> <span class="op">&amp;</span>[bank]<span class="op">,</span> otp)<span class="op">?;</span>            <span class="co">// bank&#39;s bundle must be certified</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>engine<span class="op">.</span>advance_trust_anchor_with_entries(scheme<span class="op">,</span> kel<span class="op">.</span>entries())<span class="op">?;</span>  <span class="co">// after each new checkpoint</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>engine<span class="op">.</span>apply_certified_advisory(<span class="op">&amp;</span>adv<span class="op">,</span> <span class="op">&amp;</span>issuer_keys)<span class="op">?;</span> <span class="co">// issuers and majority from the log</span></span></code></pre></div>
+<p>With an anchor the engine refuses (<code>Error::Anchor</code>) a log
+of another controller or inception, or with <code>V</code> or
+<code>D * P</code> outside the pin's bounds; a stale anchor (no
+checkpoint received within the validity <code>V</code> or the pin's age
+bound) for every anchored check, opening without a signer excepted; an
+uncertified, revoked or escape-voided bundle; a signer or record key
+that is not an active delegation of its scope; an advisory whose issuer
+keys are not exactly the certified issuers in force (an issuer
+delegation takes effect <code>D</code> checkpoints after it is first
+certified, and an escape before then cancels it), that lacks a majority
+of them, or whose witness reference does not name a certified checkpoint
+covering its advisory head (<code>AdvisoryHead</code> event); a re-wrap
+target that is not delegated; and an archive stamp whose time is not a
+certified checkpoint time. <code>Engine::accept_evidence</code> also
+refuses, at issue, a stamp older than the anchor's newest checkpoint by
+more than the stamp lag (two witness periods by default); an anchored
+stamp time is otherwise bounded only below, by its key's delegation.
+<code>Opened::anchor</code> reports the checkpoint used. The anchor also
+applies the lifeboat diversity rule against the policy's states: a
+lifeboat that commits a Compromised algorithm is refused, one on Watch
+is accepted flagged (a routine escape is due), and an escape that
+commits a family on Watch while an eligible alternative exists is
+refused. Without an anchor the engine behaves as before and pins bundles
+by fingerprint.</p>
+<h3 id="17-running-for-longer-than-90-days">1.7 Running for longer than
+90 days</h3>
+<p>A long-running service never has to renew anything by hand.</p>
+<ul>
+<li><code>Engine::new</code>, <code>Engine::try_new</code> and
+<code>Engine::with_preset</code> build a locally managed policy (no
+advisory chain). It is valid for 10 years
+(<code>LOCAL_POLICY_VALIDITY_SECS</code>) and the engine renews it
+itself from the clock whenever it is older than the staleness rules
+allow. A server started once keeps sealing, re-wrapping and opening for
+years with no action.</li>
+<li>The profile horizons are separate: a Compact intent seals only until
+the Compact horizon (2031-01-01), a Default intent until 2046, a Maximum
+intent until 2076. After a horizon the engine refuses with an error that
+says the profile must be raised; that is a deliberate migration
+decision, not a silent halt.</li>
+<li><code>Engine::with_policy(policy)</code> takes a policy that you
+manage yourself. A policy older than its validity plus the 7-day grace
+is refused with <code>Error::Policy(StalePolicy)</code>, and the message
+names the remedies: apply a newer advisory, or renew a locally managed
+policy. A locally managed policy (sequence 0) renews with
+<code>Engine::renew_default_policy()</code> in Rust and
+<code>abri_engine_renew</code> in C;
+<code>abri_engine_policy_valid_until</code> reports the end of validity.
+The CLI builds a fresh engine for every command, so it never goes stale.
+A policy that carries advisories (sequence above 0) does not renew
+itself: renewing would discard the chain, so renewal returns
+<code>PolicyError::NotRenewable</code> and you apply the next signed
+advisory instead.</li>
+<li><code>Engine::with_policy_validity(secs)</code> and
+<code>abri_engine_new_with_validity</code> choose another validity;
+<code>Engine::policy_valid_until()</code> reports when the policy needs
+renewal.</li>
+<li>A self-renewing engine never goes stale, so it also never notices
+that advisories stopped arriving. An engine that follows signed
+advisories must notice: configuring a trust anchor
+(<code>Engine::with_trust_anchor</code>) stops self-renewal, and
+<code>Engine::expect_advisories(cadence_secs)</code> stops it and
+restarts the validity at the issuers' cadence, so a withheld advisory
+makes strict intents refuse to seal after the cadence plus the 7-day
+grace (Section 3.13 of the white paper).
+<code>Engine::renews_itself()</code> reports which kind of engine you
+have.</li>
+</ul>
+<h3 id="18-records-key-stores-and-replay-stores">1.8 Records, key stores
+and replay stores</h3>
+<ul>
+<li>One envelope per row:
+<code>Engine::seal_record_fields(intent, peers, table, row, &amp;[(column, value)])</code>
+seals all sensitive columns of a row in one envelope with one wrap,
+bound to the table and row; <code>Engine::open_record_fields</code>
+returns the columns in order. Use <code>seal_field</code> for columns
+that are read or rotated on their own.</li>
+<li>Key storage: the <code>KeyStore</code> trait holds identities,
+relationship secrets and peer bundles under names.
+<code>FileKeyStore</code> keeps them in a directory
+(<code>identities/NAME.id</code>, <code>peers/NAME.pub</code>,
+<code>secrets/OWNER/RELATIONSHIP.sec</code>) with the atomic private
+writes of <code>abri::fsio</code> (uniquely named temporary files, so
+concurrent writers of one name never collide; mode 0600 files in mode
+0700 directories; an existing directory open to others or owned by
+another user is refused, never changed), and protects identities with a
+pass phrase (Argon2id) when you call <code>with_passphrase</code>;
+<code>MemoryKeyStore</code> serves tests and short-lived processes.
+<code>Engine::with_key_store(Arc&lt;dyn KeyStore&gt;)</code> gives an
+engine a store, after which <code>seal_stored</code>,
+<code>open_stored</code>, <code>seal_stream_stored</code>,
+<code>open_stream_stored</code> (seekable input) and
+<code>open_stream_stored_into</code> (any input, into a sink) take names
+instead of objects, and the CLI takes
+<code>--key-store &lt;dir&gt;</code> with <code>--to-name</code> and
+<code>--id-name</code> (see <code>abri keystore</code>).
+<code>load_with_secrets</code> installs the secrets that the store holds
+apart from the identity, at the higher epoch, and erases the superseded
+copy (it rewrites the identity entry without a relationship whose stored
+secret is newer, and deletes a stored secret that the identity has
+advanced past).</li>
+<li>HSM or cloud key service: the post-quantum strands of Abri are not
+available inside today's HSMs and key services, so the engine needs the
+key bytes of an identity in process memory while it works, and the trait
+therefore moves whole values. Implement <code>KeyStore</code> over your
+blob store (object storage, a database row, a secret manager) and let
+the module or the service be the custodian of an AES-256 wrapping key
+that never leaves it: <code>put_identity</code> encrypts
+<code>Identity::to_secret_bytes</code> through the PKCS#11 session or
+the provider's KMS <code>Encrypt</code> call and stores the result;
+<code>get_identity</code> calls decrypt, builds the
+<code>Identity</code> once per process and drops it (it zeroizes) at
+shutdown; do the same for secrets in <code>put_secret</code> and
+<code>get_secret</code>. Access to the wrapping key is then audited,
+revocable and rate limited by the module's own policy, a stolen blob is
+useless, and no application code handles a pass phrase. Return
+<code>Error::Io</code> with a fixed text for a failing back end and
+<code>Error::NoSecret</code> for a missing name. The statement that a
+switch "keeps its identity in the HSM boundary" below is realized this
+way: the HSM or key service holds the wrapping key and the audit trail,
+the process holds the plaintext key only while it runs. The other
+integration points remain <code>Identity::to_protected_bytes</code> and
+<code>Identity::from_protected_bytes</code> (the protected form, for a
+vault or a database column), <code>Identity::save</code> and
+<code>Identity::load</code>, and
+<code>abri_identity_to_protected_bytes</code> in C.</li>
+<li>Record replay: <code>RecordReplayStore</code> (with
+<code>MemoryRecordReplayStore</code> and the persisted
+<code>FileRecordReplayStore</code>) remembers the record identifiers of
+single-use opens; pass one with <code>Expect::record_unseen</code>, or
+set the engine's default for single-use intents with
+<code>Engine::with_record_replay_store</code>.</li>
+<li>Replay state: stream workers share a <code>ReplayStore</code>.
+<code>MemoryReplayStore</code> serves one process (with
+<code>export</code> and <code>import</code>); for a restart-proof or
+multi-process receiver implement the trait over a database or a file.
+<code>examples/persistent_replay_store.rs</code> shows a write-through
+file store, and the C interface takes the same two callbacks
+(<code>abri_replay_callbacks</code>,
+<code>abri_acceptor_new_with_store</code>).</li>
+<li>Ratchets: <code>Identity::advance_secret</code> takes
+<code>&amp;mut self</code>, so two threads cannot advance one identity
+at once; keep one <code>Identity</code> per key service worker, or guard
+it with a mutex, and re-wrap data before advancing because the old epoch
+is destroyed. Persist the step where the relationship lives, so that no
+copy of the old epoch stays behind (Proposition 6 of the white paper
+needs it erased): <code>put_identity</code> when the secret is inside
+the identity entry, <code>put_secret</code> with the advanced secret
+when it is kept in <code>secrets/</code>. Keep each relationship in one
+of the two places; <code>load_with_secrets</code> removes a copy that
+the other place has superseded.</li>
+</ul>
+<h2 id="2-payment-otp-through-a-payment-switch-payment_otp">2. Payment
+OTP through a payment switch (<code>payment_otp</code>)</h2>
+<p>A payer app sends a one-time password to the beneficiary bank through
+a payment switch. Intent <code>payment-otp</code>: profile Compact,
+secrecy lifetime 1 day, first contact refused, content signature
+mandatory, single use, three cascade layers and padding to buckets. The
+payer signs every OTP (<code>seal_signed</code>; <code>seal</code>
+refuses the intent with <code>Error::SignatureRequired</code>), and
+every receiver names the payer as signer
+(<code>Expect::signed_by</code>; an expectation without a signer is
+refused), so the bank's guarantee that the OTP is the payer's does not
+rest on the switch. Each OTP record opens once per receiver: the engine
+keeps the record identifiers of <code>payment-otp</code> in its record
+replay store (<code>Engine::with_record_replay_store</code>, in memory
+by default), or the receiver names a store with
+<code>Expect::record_unseen</code> (for example a
+<code>FileRecordReplayStore</code> shared by restarts, or a database
+implementation of <code>RecordReplayStore</code>). The longer-lived
+<code>payment-instruction</code> intent is Default. Payment status
+notices that carry no credential use <code>payment-notice</code>
+(Compact, 1 day, first contact, unsigned, not single use).</p>
+<h3 id="pattern-a-end-to-end-the-switch-relays-unread">Pattern (a): end
+to end, the switch relays unread</h3>
+<pre class="mermaid"><code>sequenceDiagram
+    participant P as Payer app
+    participant S as Payment switch
+    participant B as Beneficiary bank
+    P-&gt;&gt;P: seal payment-otp to the bank bundle
+    P-&gt;&gt;S: envelope
+    S-&gt;&gt;S: endorse with the switch signature
+    S-&gt;&gt;B: endorsement containing the envelope
+    B-&gt;&gt;B: verify the switch signature
+    B-&gt;&gt;B: open the envelope</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Operation</th>
+<th>Algorithms</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>Payer app
+<code>seal_signed("payment-otp", payer, [bank], otp)</code></td>
+<td>Signs with the payer's operational composite and seals with
+ML-KEM-768, DHKEM(P-384, HKDF-SHA384) and the secret strand, woven with
+KMAC256 and HMAC-SHA-512; data key wrapped and OTP encrypted with
+AES-256-GCM inside ChaCha20-Poly1305; key commitment with
+<code>dcommit</code>.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Switch <code>endorse(switch, envelope)</code></td>
+<td>Signs <code>digest2("ABRI-ENDORSE-v1", [switch id, envelope])</code>
+(SHA3-256 and SHA-512/256) with ML-DSA-65 plus ECDSA P-384 over the dual
+digest SHA-512 and SHA3-512. The switch holds no wrap, so it cannot read
+the OTP.</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Bank <code>engine.verify_endorsed(switch bundle, bytes)</code></td>
+<td>Verifies both signature components; refused in worst-case mode,
+where the switch endorses with <code>endorse_authority</code> (SLH-DSA
+included) instead. With a trust anchor the switch bundle must be
+certified.</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Bank
+<code>open(bank, envelope, Expect::intent("payment-otp").signed_by([payer]))</code></td>
+<td>Checks the record replay store and the payer as signer before any
+key operation; opens with ML-KEM-768 decapsulation (both engines), P-384
+decapsulation and the secret strand; checks the key commitment; decrypts
+with the cascade.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="pattern-b-hop-by-hop-the-switch-re-wraps-the-data-key">Pattern
+(b): hop by hop, the switch re-wraps the data key</h3>
+<pre class="mermaid"><code>sequenceDiagram
+    participant P as Payer app
+    participant S as Payment switch HSM
+    participant B as Beneficiary bank
+    P-&gt;&gt;S: envelope sealed to the switch
+    S-&gt;&gt;S: unwrap the data key pair, check the commitment
+    S-&gt;&gt;S: wrap the data key pair for the bank
+    S-&gt;&gt;B: envelope with new wrap and the same ciphertext
+    B-&gt;&gt;B: open the envelope</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Operation</th>
+<th>Algorithms</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0</td>
+<td>Provision a <code>PadSecret</code> shared by the payer and the bank
+(<code>bank.install_pad_secret(pad)</code>,
+<code>switch_bundle.with_pad_secret(pad)</code> in the payer's copy);
+the switch never holds it</td>
+<td>An independent pad secret, because the switch carries the masked
+payload and the bank must compute the same pad. A pad derived from the
+payer-switch relationship is refused by <code>rewrap</code> with
+<code>PadNotCarriable</code>.</td>
+</tr>
+<tr class="even">
+<td>1</td>
+<td>Payer app
+<code>seal_signed("payment-otp", payer, [switch], otp)</code></td>
+<td>As in pattern (a), addressed to the switch; the wrap carries
+<code>mu = D XOR pi</code> under the shared pad.</td>
+</tr>
+<tr class="odd">
+<td>2</td>
+<td>Switch
+<code>rewrap(switch, envelope, Expect::intent("payment-otp").signed_by([payer]), [bank])</code></td>
+<td>Opens its wrap with ML-KEM-768, P-384 and the secret strand; unwraps
+the 64-byte masked payload <code>mu</code> with the cascade (it cannot
+unmask it, so it cannot check <code>dcommit</code>; the bank does);
+encapsulates to the bank strands; weaves; wraps <code>mu</code> again;
+drops it. The header, the data ciphertext and any payer content
+signature are copied byte for byte, so the record identifier is
+unchanged and the OTP is never decrypted; the new wrap binds the new
+recipient set and uses the switch-bank relationship at its own
+epoch.</td>
+</tr>
+<tr class="even">
+<td>3</td>
+<td>Bank
+<code>open(bank, envelope, Expect::intent("payment-otp").signed_by([payer]))</code></td>
+<td>Opens the new wrap exactly as in pattern (a) and verifies the
+payer's signature, which the re-wrap copied byte for byte.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="replay-protection">Replay protection</h3>
+<ul>
+<li>Record mode: every envelope carries a random 16-byte record
+identifier inside the authenticated header. For <code>payment-otp</code>
+the engine refuses an identifier it has already accepted (checked before
+any key operation, recorded atomically only after the open has fully
+authenticated, kept until the seal time plus the intent's lifetime). Any
+other intent gets the same with
+<code>Expect::record_unseen(store)</code>. The open also refuses a seal
+time more than 300 seconds ahead of the receiver's clock
+(<code>Engine::with_max_future_skew</code>) and a record older than its
+intent's secrecy lifetime on the receiver's clock (flagged only for a
+non-strict intent); <code>Opened::sealed_at</code> is the sender's
+claim, not a trusted time.</li>
+<li>Stream mode: messages between switch and bank carry an 8-byte
+sequence number that is part of the message key derivation, and the
+receiver keeps a replay window of 128 sequence numbers (sequence numbers
+only). A replay or a stale message is refused, a forged message does not
+consume a sequence number, and a replayed handshake is refused by the
+<code>StreamAcceptor</code>.</li>
+</ul>
+<h3 id="sizes">Sizes</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Item</th>
+<th>Bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Envelope, 6-byte OTP, Compact with secret strand, 16-byte recipient
+identifier</td>
+<td>9,234 bytes with a 14-byte identifier (measured by
+<code>examples/payment_otp.rs</code>: three cascade layers, a content
+signature, a plaintext commitment and the 4 KiB body bucket); 9,248
+after the hop to a 28-byte bank mailbox name</td>
+</tr>
+<tr class="even">
+<td>First contact</td>
+<td>refused by <code>payment-otp</code></td>
+</tr>
+<tr class="odd">
+<td>After the switch hop (longer recipient alias)</td>
+<td>the same, plus the alias difference</td>
+</tr>
+<tr class="even">
+<td>Endorsement of the envelope by the switch (ML-DSA-65 with ECDSA
+P-384)</td>
+<td>about 3,440 added</td>
+</tr>
+<tr class="odd">
+<td>Endorsement by an authority key (ML-DSA-65, SLH-DSA-SHA2-128s, ECDSA
+P-384)</td>
+<td>about 11,350 added</td>
+</tr>
+<tr class="even">
+<td>Default <code>payment-instruction</code> envelope</td>
+<td>about 26,300</td>
+</tr>
+</tbody>
+</table>
+<h3 id="plugging-it-into-an-existing-system">Plugging it into an
+existing system</h3>
+<ul>
+<li>The envelope is an opaque byte string. Carry it base64 encoded in
+the field that held the plaintext OTP or in an attachment of the
+existing message; the message format does not change.</li>
+<li>The payer app links the crate (or the C interface of
+<code>abri-ffi</code>), holds the bank bundle (pinned by fingerprint,
+refreshed before <code>valid_until</code>) and calls
+<code>seal</code>.</li>
+<li>The switch exposes two operations: <code>endorse</code> for pattern
+(a) and <code>rewrap</code> for pattern (b). Load its
+<code>Identity</code> at start through a <code>KeyStore</code> (a
+<code>FileKeyStore</code> with a pass phrase, or your own implementation
+over the HSM or key service of section 1.8) or with
+<code>Identity::load</code>.</li>
+<li>The bank calls <code>open</code> with
+<code>Expect::intent("payment-otp")</code> (and
+<code>Engine::verify_endorsed</code> for pattern (a)) in the service
+that verifies OTPs, then applies its replay set. Where the bank must
+know who wrote an instruction, the payer seals with
+<code>seal_signed</code> and the bank adds
+<code>Expect::signed_by(&amp;[payer bundle])</code>; the signature
+survives the switch hop. The content signature covers the header, which
+holds the key commitment and the plaintext commitment, so a signer
+cannot later claim another plaintext without a collision in both
+SHA3-256 and SHA-512/256 and without breaking the composite signature
+(white paper, Section 3.6). A streamed message carries no plaintext
+commitment, so a stream instruction that needs non-repudiation of its
+content carries a signature over the plaintext inside the body.</li>
+<li>Where the scheme operator runs a key event log, configure it as the
+trust anchor of every engine (section 1.6): payer apps then seal only to
+certified bank bundles, and the switch re-wraps only to banks delegated
+as re-wrap targets.</li>
+<li>Provision one relationship secret per payer app (or payer app group)
+with dual control, as in section 1.4. Until it is provisioned, only
+Compact data of short life other than <code>payment-otp</code> flows at
+first contact, and the bank must accept it explicitly with
+<code>allow_first_contact(true)</code>; <code>payment-otp</code> waits
+for the secret.</li>
+</ul>
+<h2 id="3-personal-data-at-rest-pii_storage">3. Personal data at rest
+(<code>pii_storage</code>)</h2>
+<p>Field-level sealing of personal data under a storage identity. Intent
+<code>pii-record</code>: profile Maximum, secrecy lifetime 30 years,
+secret strand mandatory.</p>
+<pre class="mermaid"><code>flowchart TD
+    A[Customer record] --&gt; B[Normalise phone and email]
+    B --&gt; C[Blind index with the column key]
+    A --&gt; D[Seal each field with the table, column and row as associated data]
+    C --&gt; E[(Row: key, blind indexes, sealed fields)]
+    D --&gt; E
+    E --&gt; F[Search by blind index]
+    F --&gt; G[Open only the matching row]
+    E --&gt; H[Rotate: re-wrap to a new storage identity]
+    E --&gt; I[Shred: destroy the customer key pair]
+    E --&gt; J[Honey rows: decoys that nobody can open]</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Operation</th>
+<th>Algorithms</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td><code>seal_field("pii-record", [storage], field, value)</code></td>
+<td>Pads the value to a length bucket (16, 32, 64, 128 bytes, then
+multiples of 256) and seals with ML-KEM-1024, FrodoKEM-1344 (salted),
+HQC-5 (Candidate), DHKEM(P-384, HKDF-SHA384) and the secret strand;
+cascade AES-256-GCM inside ChaCha20-Poly1305. The associated data is
+<code>lp(table) || lp(column) || lp(row)</code>, bound with the intent
+name.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td><code>BlindIndexKey::for_column(secret, table, column, schema_version)</code></td>
+<td>Key pair
+<code>dkdf_pair(S, bytes(table) || bytes(column) || u32 version, "ABRI-BLIND-KEY-v1")</code>
+from the epoch-independent storage secret
+<code>S = dkdf_pair(R, "", "ABRI-STORAGE-SECRET-v1")</code> of the
+relationship root <code>R</code>, where <code>dkdf</code> is KMAC256 XOR
+HMAC-SHA-512, so equal values in two tables do not link and advancing
+the relationship epoch changes no index.</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td><code>index(Normalizer, value)</code></td>
+<td><code>dkdf(key, lp(normaliser) || normalised value, "ABRI-BLIND-INDEX-v1")</code>,
+32 bytes, or truncated with <code>truncated(n)</code> (8 to 32 bytes,
+the minimum raised from 4; <code>BlindIndex::from_hex</code> refuses
+shorter values; about <code>(N - 1) / 2^(8n)</code> false candidates per
+lookup in a column of <code>N</code> values). Phone numbers keep digits
+and a leading plus (a leading 00 becomes plus); e-mail is trimmed and
+lower-cased.</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Search</td>
+<td>Compute the index of the query value and compare in constant time
+with the stored column; open only the matching row with
+<code>open_field(storage, field, envelope, Expect::intent("pii-record"))</code>,
+which removes the padding.</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>Retrieval by intent</td>
+<td>The envelope carries its intent name; select a class with
+<code>inspect(envelope).intent</code> or an indexed column, and the
+intent is also bound into the ciphertext.</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>Key rotation</td>
+<td><code>rewrap_remask(old storage, envelope, Expect::intent("pii-record"), [new storage])</code>:
+unwrap the data key pair with the old keys and the old pad base, check
+<code>dcommit</code>, mask it under the pad of the new identity and wrap
+it for that identity. (The plain <code>rewrap</code> is the relay
+re-wrap; it refuses a relationship-pad record.) The data ciphertext is
+byte-identical. Blind index keys rotate separately: increment
+<code>schema_version</code> (or move to a new relationship), write the
+new index of every row beside the old one from its opened value, switch
+lookups to it, then drop the old column.
+<code>Identity::advance_secret</code> alone rotates no index key.</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>Crypto-shredding</td>
+<td>Give each customer an identity and seal that customer's fields only
+to it.
+<code>shred(identity.into_subject_keys(), ledger, time, reason)</code>
+zeroizes every private key, including the secret strand, and returns an
+erasure record that lists the unrecoverable envelopes.</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>Honey records</td>
+<td><code>HoneyLedger::plant</code> seals decoy rows to a throw-away
+identity whose keys are dropped immediately. The ledger stores keyed
+tags (<code>dkdf</code>) of the decoy rows only. A read of a decoy row
+is an alert. The probability that a thief who copies <code>m</code> of
+<code>N</code> rows, <code>h</code> of them decoys, touches a decoy is
+<code>1 - (1 - h/N)^m</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Crypto-shredding at scale: an identity per customer costs about 7.4
+ms of key generation and a 37,900-byte public bundle each (Maximum), so
+10^6 customers need about two hours of one core and about 38 GB of
+public bundles plus their private keys in the key service. The
+alternative is one storage identity per up to 4,096 customers with one
+storage relationship per customer: every wrap of a customer's fields
+carries that customer's secret strand, and destroying that secret
+(<code>Identity::remove_secret</code>) and every copy of it makes those
+wraps impossible to open even with the identity's private keys; 10^6
+customers then need about 245 identities, and each open searches the
+hints of up to 4,096 relationships (about 0.28 ms). Shredding removes
+decryption only: header fields, ledgers, the erasure record and blind
+index entries remain, and an index keyed by a storage relationship
+shared with other customers still lets the service test a guessed value
+of the erased customer, so delete the customer's index entries and
+metadata rows too.</p>
+<p>Sizes: one Maximum field envelope is 38,452 bytes (measured: 37,878
+bytes of wrap payload plus the wrap framing, the header and a 16-byte
+value padded by the field and body padding). For many small fields that
+are read together, seal one record per customer (a JSON or protobuf row)
+instead of one envelope per field. Use the field form for fields that
+are read and rotated independently.</p>
+<p>Blind index limits: an index reveals equality of values within a
+column. Keys are per table, column and schema version; keep the secret
+out of the database, and do not index low-entropy values such as a yes
+or no flag. Index keys derive from the relationship root, which both
+holders of a relationship keep for its lifetime, so key the indexes by a
+storage relationship the store generates and installs for itself, never
+by a transit relationship that a sender shares. Normalisation folds
+ASCII letters only; normalise other text (for example NFKC with case
+folding) before indexing. An index over a field with few distinct values
+reveals each row's value class and the frequency of every value, and one
+known row reveals every row with the same index; truncation does not
+help, so do not index such fields.</p>
+<p>Plugging it in:</p>
+<ul>
+<li>Add columns <code>intent</code>, one sealed <code>BYTEA</code>
+column per sensitive field, and one <code>CHAR(64)</code> blind index
+column per searchable field. Keep plaintext key and non-sensitive
+columns as they are.</li>
+<li>Wrap the data access layer: on write call <code>seal_field</code>
+and <code>BlindIndexKey::index</code>; on search compute the index of
+the query and use <code>WHERE phone_idx = ?</code>; on read call
+<code>open_field</code>.</li>
+<li>Run the storage identity inside the key service. Application servers
+hold only the bundle for writing, and only the key service holds the
+private keys for reading.</li>
+<li>Crypto-shredding is sound only if no other copy of the customer keys
+exists. Keep customer keys out of backups, or rotate and shred backups
+together with the records.</li>
+</ul>
+<h2 id="4-api-request-and-response-bodies-api_payloads">4. API request
+and response bodies (<code>api_payloads</code>)</h2>
+<p>Stream mode: one weave per window, then a fixed cost per message.
+Intent <code>api-window</code>: profile Compact, secrecy lifetime 90
+days. Use <code>api-window-long</code> (Default) for traffic that must
+stay secret for years.</p>
+<pre class="mermaid"><code>sequenceDiagram
+    participant C as Client
+    participant G as API gateway
+    participant W as Workers
+    C-&gt;&gt;C: draw a window seed
+    C-&gt;&gt;G: handshake envelope with the seed, sealed once per window
+    G-&gt;&gt;G: open the handshake
+    G--&gt;&gt;W: window secret over a protected channel
+    C-&gt;&gt;W: request messages with sequence numbers
+    W-&gt;&gt;C: response messages in the other direction</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Operation</th>
+<th>Algorithms</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td><code>StreamSession::initiate(engine, "api-window", gateway, window_id)</code></td>
+<td>Draws a 64-byte window seed and seals it to the gateway in a record
+envelope: ML-KEM-768, DHKEM(P-384, HKDF-SHA384), secret strand; cascade
+AES-256-GCM inside ChaCha20-Poly1305.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td><code>StreamSession::accept(engine, acceptor, gateway, handshake, Expect::intent("api-window"))</code></td>
+<td>Opens the handshake once: the <code>StreamAcceptor</code> refuses a
+handshake older than 300 seconds or one it accepted before (it remembers
+accepted handshakes until their window expires, and its memory can be
+exported and restored).</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Window keys</td>
+<td>One key pair per direction:
+<code>window_key = dkdf_pair(seed, be64(2 * window id + direction), "ABRI-WINDOW-v3")</code>.
+Direction 0 is initiator to acceptor and 1 is the reverse, so a message
+cannot be reflected.</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td><code>seal(body, aad)</code></td>
+<td>Message key pair
+<code>dkdf_pair(window key, be64(seq) || salt, "ABRI-MSG-v3")</code>
+with a fresh 128-bit random salt; cascade AES-256-GCM inside
+ChaCha20-Poly1305; the header is bound into the authenticated data.</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td><code>open(message, aad)</code></td>
+<td>Checks the window limits and the replay window (128 sequence
+numbers), derives the message keys, authenticates, then records the
+sequence number in the replay store. Every failure is the same
+error.</td>
+</tr>
+</tbody>
+</table>
+<p>Windows rotate: each side refuses more than 2^20 messages, 2^34 bytes
+of plaintext or 24 hours per window (configurable with
+<code>WindowLimits</code>); the sender's <code>seal</code> reports when
+a new window must be initiated.</p>
+<p>Sizes: handshake 1,619 bytes (once per window). Every message adds a
+fixed 81 bytes to the body: 45 bytes of header (version, window
+identifier, sequence number, salt, chunk size), 4 bytes of body length
+and two 16-byte tags. Of these, 56 bytes are the sequence number, the
+salt and the two tags. The example measures 2,048 requests sealed in
+about 22 ms and opened by four workers in about 14 ms.</p>
+<p>Stateless workers: every worker builds its receiver from the window
+secret (<code>WindowSecret::receiver_with_store(Role, store)</code>, the
+secret travels with <code>WindowSecret::to_bytes</code>) and records
+sequence numbers in a shared <code>ReplayStore</code> (an in-memory
+<code>MemoryReplayStore</code> behind an <code>Arc</code>, or a
+persistent implementation of the trait), so a message replayed to
+another worker is refused, and a restarted worker restores the store
+first. Because the replay window is 128 sequence numbers wide, the load
+balancer must keep the workers of one window within 128 messages of each
+other.</p>
+<p>Plugging it in:</p>
+<ul>
+<li>Put the sealing in a client library or a gateway filter. The HTTP
+body becomes the message bytes
+(<code>Content-Type: application/octet-stream</code>); the method, path
+and a request identifier travel in clear and are passed as associated
+data, so they are authenticated.</li>
+<li>Open a window per client connection or per time slice (for example
+per hour) and send the handshake in the first request. Rotate the window
+before the sequence number space or the policy freshness runs out.</li>
+<li>The gateway keeps the <code>Identity</code> of the API server.
+Workers receive only the window secret.</li>
+</ul>
+<h2 id="5-password-storage-password_storage">5. Password storage
+(<code>password_storage</code>)</h2>
+<p>Argon2id (RFC 9106) with a server-side pepper protected by the
+engine. Passwords are hashed, never encrypted: the API has no function
+that returns a password. Intent <code>password-pepper</code>: profile
+Maximum, secrecy lifetime 30 years.</p>
+<pre class="mermaid"><code>flowchart TD
+    A[Create store] --&gt; B[Draw a random 32-byte pepper]
+    B --&gt; C[Seal the pepper under password-pepper]
+    C --&gt; D[(Sealed pepper stored with the service configuration)]
+    E[Service start] --&gt; F[Open the sealed pepper with the vault identity]
+    F --&gt; G[Pepper in memory only]
+    H[Register or change password] --&gt; I[Argon2id with salt and pepper]
+    I --&gt; J[(Hash string in the user table)]
+    K[Login] --&gt; L[Recompute and compare in constant time]
+    L --&gt; M{Old pepper or parameters?}
+    M --&gt;|yes| N[Store a new hash]</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Operation</th>
+<th>Algorithms</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td><code>PasswordStore::create(engine, vault bundle, params)</code></td>
+<td>Draws a 32-byte pepper from the operating system and seals
+<code>u32 id || pepper</code> with ML-KEM-1024, FrodoKEM-1344, HQC-5,
+DHKEM(P-384, HKDF-SHA384) and the secret strand; cascade AES-256-GCM
+inside ChaCha20-Poly1305.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td><code>PasswordStore::load(engine, vault, [sealed])</code></td>
+<td>Opens the sealed pepper under the <code>password-pepper</code>
+intent, refusing first contact, so a pepper substituted by someone who
+holds only the public bundle is refused. Only the vault identity can
+open it.</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td><code>hash(password)</code></td>
+<td>Argon2id version 0x13 (RFC 9106), memory 65,536 KiB, 3 passes, 4
+lanes (the second recommended option of RFC 9106 Section 4), 16-byte
+random salt, 32-byte tag. The pepper is the Argon2 secret input
+(<code>K</code> of RFC 9106 Section 3.1).</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td><code>verify(password, hash)</code></td>
+<td>Recomputes with the parameters and pepper identifier read from the
+hash string and compares the tags in constant time.</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td><code>rotate_pepper(engine, vault bundle)</code></td>
+<td>A new pepper with the next identifier. Old hashes still verify and
+report <code>needs_rehash</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Stored value:
+<code>$argon2id$v=19$m=65536,t=3,p=4,k=1$&lt;salt, base64&gt;$&lt;tag, base64&gt;</code>
+(105 characters). Parameters read from a stored string other than the
+store's own are bounded (at most 1 GiB, 10 passes, 16 lanes), so a
+tampered row cannot exhaust memory, and a hash below 64 MiB, 3 passes
+and 4 lanes reports <code>needs_rehash</code>. The sealed pepper is
+about 38,180 bytes and is stored once.</p>
+<p>Choose the cost parameters for the login latency your service can
+accept. <code>PasswordParams::rfc9106_first()</code> (2 GiB, 1 pass, 4
+lanes) is the first recommended option and needs 2 GiB per concurrent
+hash. The example takes 0.1 to 0.2 s per hash on a laptop-class CPU with
+the second option.</p>
+<p>Plugging it in:</p>
+<ul>
+<li>Replace the call sites of the current hash function with
+<code>PasswordStore::hash</code> and <code>verify</code>. Keep the old
+verifier for old rows: on a successful login with an old hash, store
+<code>hash(password)</code> and drop the old value.
+<code>needs_rehash</code> signals this for pepper and parameter
+changes.</li>
+<li>Store the sealed pepper(s) in the service configuration or in a
+table. The vault identity lives in the key service or the HSM boundary
+of the login service.</li>
+<li>A database dump alone does not allow an offline attack: without the
+pepper every guess is wasted. A dump plus the vault identity is
+equivalent to the Argon2id strength alone. The pepper is therefore a
+second factor against theft of the database and its backups, not against
+a compromise of the key service or of a running login host, which holds
+the pepper in memory.</li>
+<li>Every <code>hash</code> and <code>verify</code> allocates the full
+Argon2id memory (64 MiB by default, 2 GiB with
+<code>rfc9106_first()</code>), and the library does not limit how many
+run at once. Bound concurrent verifications to the memory available
+divided by the memory cost (a semaphore in front of
+<code>verify</code>), and rate-limit per account and per source before
+calling it, or a flood of login attempts exhausts memory before any
+password is checked.</li>
+</ul>
+<h2 id="6-backup-archive-with-evidence-backup_archive">6. Backup archive
+with evidence (<code>backup_archive</code>)</h2>
+<p>Maximum profile for long-term backups, a census entry, an evidence
+record and renewal. Intent <code>backup-archive</code>: profile Maximum,
+secrecy lifetime 30 years.</p>
+<pre class="mermaid"><code>flowchart TD
+    A[Archive bytes] --&gt; B[Seal under backup-archive]
+    B --&gt; C[(Sealed archive)]
+    B --&gt; D[Census ledger entry]
+    C --&gt; E[Evidence: tree over the sealed archive, signed root]
+    E --&gt; F[Timestamp renewal under a new authority key]
+    F --&gt; G[Hash tree renewal under a new hash scheme]
+    G --&gt; H[(Evidence chain)]
+    C --&gt; I[Restore: open with the vault identity]</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Operation</th>
+<th>Algorithms</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td><code>seal("backup-archive", [vault], archive)</code></td>
+<td>ML-KEM-1024, FrodoKEM-1344, HQC-5, DHKEM(P-384, HKDF-SHA384), secret
+strand; archive encrypted with AES-256-GCM inside ChaCha20-Poly1305 in
+64 KiB chunks.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td><code>census_register(ledger, envelope)</code></td>
+<td>Records the envelope digest (<code>digest2</code> of the record),
+profile, seal time, strands and secrecy lifetime, so a later break can
+be traced to the envelopes it exposes.</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td><code>engine.archive(&amp;authority, HashScheme::DualV1, [envelope])</code></td>
+<td>The leaf is <code>digest2</code> (SHA3-256 and SHA-512/256) of the
+sealed envelope, so the plaintext is never read. The tree uses
+<code>digest2</code> for leaves and nodes. The root is signed by the
+authority composite: ML-DSA-87, ECDSA P-384 and SLH-DSA-SHA2-256s over
+the message representative
+<code>"ABRI-AUTH-v1" || label || len(ctx) || ctx || SHA-512(M) || SHA3-512(M)</code>.</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td><code>engine.renew_timestamp(&amp;authority2, records)</code></td>
+<td>A new tree whose leaf is the hash of the previous stamp, signed
+under a new authority key (the RFC 4998 pattern).</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td><code>engine.renew_hash_tree(&amp;authority2, records, [envelope], DualPrehashV2)</code></td>
+<td>The data is hashed under a new scheme,
+<code>SHA-512(M) || SHA3-512(M)</code>, and linked to the previous
+stamp.</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td><code>engine.verify_evidence(record, Some(envelope), key ring)</code></td>
+<td>Verifies every stamp, every link, the time order and the key
+validity of the whole chain at the engine's current time: the newest
+stamp's key must still be valid, so evidence that was not renewed in
+time fails.</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td><code>open(vault, envelope, Expect::intent("backup-archive"))</code></td>
+<td>Restores the archive.</td>
+</tr>
+</tbody>
+</table>
+<p>Issue times: without a trust anchor a stamp carries the engine's
+time. With one, it carries the certified time of the anchor's newest
+checkpoint, the stamp key must be delegated with the scope
+<code>ABRI-SCOPE-ARCHIVE-v1</code>, and <code>verify_evidence</code>
+accepts a stamp only when its time is the certified time of a checkpoint
+in the anchor's history and its key was delegated at that checkpoint, so
+a stamp backdated under an old or stolen key is refused.</p>
+<p>Sizes: a 4 MiB archive becomes 4,234,477 bytes: a fixed overhead of
+about 38,100 bytes for the wrap and framing, plus 32 bytes per 64 KiB
+chunk.</p>
+<p>Plugging it in:</p>
+<ul>
+<li>Run the backup job as today and pass the archive (or each segment)
+through <code>seal</code>. One envelope holds at most 64 MiB by default
+(<code>DEFAULT_MAX_ENVELOPE_LEN</code>), and the same limit applies to
+<code>seal</code>, <code>open</code> and <code>rewrap</code>, so an
+archive that seals also opens. A segment bigger than the limit is
+refused with <code>Error::TooLarge</code>, which names the limit. For
+archives of any size seal as a stream instead:
+<code>Engine::seal_stream(intent, peers, reader, writer)</code> reads
+from any <code>std::io::Read</code> and writes the streamed envelope to
+any <code>std::io::Write</code> one 64 KiB chunk at a time, so a 300 MiB
+or a 300 GiB archive needs the same few hundred kilobytes. A streamed
+envelope authenticates at its end, so no open releases plaintext
+earlier: restore into a file with
+<code>Engine::open_stream_to_file(identity, reader, path, aad, expect)</code>
+(the plaintext is staged in a file without a name in the target's
+directory and renamed onto the target only after every check; on
+failure, or if the process is killed, nothing is left), into memory with
+<code>Engine::open_stream_into</code> and a <code>MemorySink</code> of
+bounded size (<code>MemorySink::plaintext</code> returns nothing before
+the commit), or to any <code>Write</code> with
+<code>Engine::open_stream</code>, which needs a seekable input and reads
+it twice (verify everything, then decrypt again and write only what was
+verified). A signed stream also carries a head signature, checked before
+the first chunk, so a stream that claims a signer you require is refused
+before any decryption unless that signer wrote it. The CLI does this by
+itself for any file above the envelope limit
+(<code>abri seal --in backup.tar --out backup.env</code>, or
+<code>--stream</code> to force it, also from standard input) and
+<code>abri open</code> accepts both layouts with the same rules; C
+callers use <code>abri_seal_stream</code>, <code>abri_seal_fd</code>,
+<code>abri_open_stream_to_path</code>, <code>abri_open_fd</code> (two
+passes on a regular file) or <code>abri_open_stream</code> (buffered
+within the envelope limit). A streamed envelope has its wraps first, one
+tag per recipient and the signature in a trailer, and cannot be
+re-wrapped; keep byte envelopes (segments of at most 32 MiB, or a raised
+<code>Engine::set_max_envelope_len</code>) for relay by
+<code>rewrap</code>. The plaintext of a stream is limited by
+<code>Engine::set_max_stream_len</code> (1 TiB by default),
+<code>--max-stream-gib</code> and
+<code>abri_engine_set_max_stream</code>.</li>
+<li>Store the envelope in the existing backup target. Store the evidence
+record (<code>EvidenceRecord::encode</code>) next to it, and schedule
+renewals before the validity time of each authority key
+(<code>ArchiveAuthority::verify_key(valid_until)</code>).</li>
+<li>The vault identity and its secret strand are kept offline or in an
+HSM, with dual control for the secret. Keep a second recipient (a
+recovery identity held by a different custodian) in
+<code>seal</code>.</li>
+</ul>
+<h2 id="7-real-time-algorithm-switch-realtime_switch">7. Real-time
+algorithm switch (<code>realtime_switch</code>)</h2>
+<p>A detector signal places an algorithm under protection and the next
+seal uses the standby strands with no round trip, because recipients
+already hold their standby keys. Automation only adds protection (a
+Hold, standby strands, a profile raise, an alarm); Watch, Deprecated and
+Compromised come only from signed advisories.</p>
+<pre class="mermaid"><code>flowchart TD
+    A[Canary or twin signal] --&gt; B[Detector with thresholds and rate limits]
+    B --&gt; C{Safe action}
+    C --&gt; D[Place a Hold: the strand stops counting unless the floor needs it]
+    C --&gt; E[Raise a profile]
+    C --&gt; F[Enable standby strands of the family]
+    C --&gt; G[Alarm only]
+    D --&gt; H[Next seal uses the new strand set]
+    E --&gt; H
+    F --&gt; H
+    H --&gt; I{Floor met?}
+    I --&gt;|yes| J[Seal]
+    I --&gt;|no| K[Refuse: fail closed]
+    L[Advisory signed by M of N authority keys] --&gt; M[Raise a profile, move a state, release a Hold]
+    M --&gt; H</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Operation</th>
+<th>Algorithms</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td><code>engine.observe_alg(Signal::CanaryTriggered, AlgId::MlKem768)</code></td>
+<td>The detector counts the signal against its threshold and emits only
+<code>SafeAction</code> values: <code>PlaceHold</code>,
+<code>HoldAlgorithm</code>, <code>EnableStandby</code>,
+<code>RaiseProfile</code> and <code>Alarm</code>. An unverified canary
+signal raises an alarm only; a canary claim verified at full width by
+two independent engines (<code>Detector::observe_claim</code>) also
+Holds and enables standby strands. The policy applies them to its local
+overlay.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Effect</td>
+<td>A Hold stops the strand from counting unless the floor needs it (the
+envelope is then flagged); enabled standby strands join the weave.</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td><code>seal</code></td>
+<td>The policy returns the strand set in force; when standby strands
+were enabled, the sender encapsulates to them with the keys already in
+the recipient bundle. No network round trip and no new key exchange.
+Envelopes sealed before the signal still open.</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Profile raise</td>
+<td><code>build_advisory([Delta::RaiseProfile])</code>, signed by 2 of 3
+policy officers with authority keys (ML-DSA-65, SLH-DSA-SHA2-128s and
+ECDSA P-384) under the context <code>ABRI-ADVISORY-SIG-v1</code>, then
+<code>apply_authority_advisory(adv, issuers, 2)</code>. A profile can
+only be raised, never lowered. With a trust anchor the officers must be
+advisory issuers of the certified log.</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>Floor</td>
+<td>A second signal, for P-384, raises another alarm. Automation never
+takes a seal below its floor: Holds change only flags, and a strict
+intent below its floor would be refused (fail closed) rather than sealed
+weaker.</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>Safety rule</td>
+<td>The detector cannot express Compromised, the release of a Hold or
+the removal of a strand. A state cannot move backward. A forged advisory
+without a quorum is refused and leaves the policy unchanged. Only a
+signed advisory changes these things.</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>Worst case</td>
+<td>A 2-of-3 advisory marks ML-DSA-65 Compromised:
+<code>auth_mode()</code> becomes <code>WorstCase</code>,
+<code>seal_signed</code> is refused with
+<code>OperationalRefused</code>, and <code>seal_authority_signed</code>
+with <code>Expect::signed_by_authority</code> keeps working.</td>
+</tr>
+</tbody>
+</table>
+<p>Sizes (measured, 6-byte payload, 16-byte recipient identifier,
+default 256-byte padding granule): Compact 1,826 bytes before and after
+an unverified signal (it enables nothing); Default 26,613 bytes after
+the profile raise; an authority-signed Compact envelope 13,223
+bytes.</p>
+<p>Plugging it in:</p>
+<ul>
+<li>Feed the signals from the canary service, the twin-engine
+disagreement counter and the decapsulation failure metrics: one call to
+<code>observe</code> per event. The detector applies thresholds, a
+cooldown and a rate limit.</li>
+<li>Distribute signed advisories through your configuration channel.
+Every engine must apply them in sequence (the advisory chain is
+hash-linked), and an engine refuses strict intents when the policy is
+stale beyond the grace period.</li>
+<li>Recipients must hold their standby keys before the signal:
+<code>Identity::generate</code> includes every standby strand of the
+profiles it supports, and the bundle carries them.</li>
+</ul>
+<h2 id="8-limits-of-the-facade">8. Limits of the facade</h2>
+<ul>
+<li>Without a trust anchor the facade checks only the validity time of a
+bundle; trust in the owner comes from pinning the fingerprint. With a
+trust anchor (section 1.6) bundles and authorities must be certified or
+delegated in a witnessed checkpoint. The anchor follows one controller;
+peers of other organisations need their bundles certified in that
+controller's log.</li>
+<li>A bundle self-signature shows that the keys belong together and uses
+the operational composite; in worst-case mode trust in a bundle must
+come from the trust anchor or pinning, not from the self-signature.</li>
+<li>The C API offers streaming seal and open (callbacks, a path and file
+descriptors, none of which releases plaintext before verification),
+signed seals, signer checks, authority keys, endorsements, refusal of a
+second install of a relationship, the opened context
+(<code>abri_open_ex</code>: intent, profile, first contact, relationship
+and peer label, epoch, signer, anchor flag), protected identity bytes,
+engine options (validity, renewal, size limits) and stream sessions with
+caller-supplied replay stores. Advisories, the trust anchor, the
+pairwise path and evidence are Rust-only (<code>docs/FFI.md</code> lists
+every function).</li>
+<li>Classic McEliece-6960119 is available as the standby strand of
+Default and Maximum only with the cargo feature <code>mceliece</code>;
+its public key is about 1 MB.</li>
+<li>The canary crate is not used here. The detection hook takes policy
+signals, so any source of signals can drive it; feed it verified claims
+through <code>Detector::observe_claim</code> with the verdict's width
+and its number of independent engines (SLH-DSA claims have one engine in
+this build, so they only raise an alarm).</li>
+<li>A streamed open into a file needs up to twice the plaintext size on
+disk while it runs (the staging file, and a copy at commit unless the
+unnamed-file linker is installed, which the command line tool and the C
+library do on Linux), and <code>O_TMPFILE</code> works only on Linux
+file systems that support it; elsewhere an unlinked or uniquely named
+0600 file is used. A receiver that accepts first contact for streams
+lowers <code>Engine::set_max_stream_len</code>, because an unknown
+sender could otherwise make it stage up to 1 TiB.</li>
+<li>Identity files and secrets are held in memory in zeroizing buffers,
+but <code>Identity::to_secret_bytes</code> returns the full key
+material: keep it inside an HSM or a protected store.</li>
+</ul>
+<h3 id="operational-limits">Operational limits</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Limit</th>
+<th>Value</th>
+<th>Where to change it</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Envelope size (seal, open, rewrap)</td>
+<td>64 MiB (<code>DEFAULT_MAX_ENVELOPE_LEN</code>), the same on every
+path</td>
+<td><code>Engine::set_max_envelope_len</code>,
+<code>--max-envelope-mib</code>,
+<code>abri_engine_set_max_envelope</code></td>
+</tr>
+<tr class="even">
+<td>Stream plaintext (<code>seal_stream</code>, the streamed opens)</td>
+<td>1 TiB (<code>DEFAULT_MAX_STREAM_LEN</code>); memory does not depend
+on it</td>
+<td><code>Engine::set_max_stream_len</code>,
+<code>--max-stream-gib</code>,
+<code>abri_engine_set_max_stream</code></td>
+</tr>
+<tr class="odd">
+<td>Streamed open held in memory until verified (a pipe to standard
+output, <code>abri_open_stream</code>, <code>abri_open_fd</code> on a
+pipe)</td>
+<td>the envelope limit (64 MiB); a longer stream is refused before
+anything is written</td>
+<td><code>MemorySink::new(limit)</code>,
+<code>--max-envelope-mib</code>,
+<code>abri_engine_set_max_envelope</code>; or open into a file or from a
+seekable input</td>
+</tr>
+<tr class="even">
+<td>Wraps per envelope</td>
+<td>1,024</td>
+<td>fixed</td>
+</tr>
+<tr class="odd">
+<td>Record columns per sealed record</td>
+<td>1,024</td>
+<td>fixed</td>
+</tr>
+<tr class="even">
+<td>Relationships per identity</td>
+<td>4,096 (<code>MAX_RELATIONSHIPS</code>); the intended scale is
+thousands of counterparties per mailbox, not millions</td>
+<td><code>Engine::set_max_relationship_search</code> bounds the work per
+open</td>
+</tr>
+<tr class="odd">
+<td>Epochs followed in one step</td>
+<td>64</td>
+<td>fixed</td>
+</tr>
+<tr class="even">
+<td>Stream replay window</td>
+<td>128 sequence numbers per direction; a message more than 128 behind
+the newest is refused, so a receiver that must accept widely reordered
+traffic starts a new window</td>
+<td>fixed</td>
+</tr>
+<tr class="odd">
+<td>Stream window</td>
+<td>2^20 messages, 2^34 bytes, 24 hours (about 12 messages a second over
+a full day; a channel of 10,000 messages a second would need about 824
+handshakes a day, so raise <code>max_messages</code> instead: every
+message has its own key pair)</td>
+<td><code>WindowLimits</code></td>
+</tr>
+<tr class="even">
+<td>Handshake age</td>
+<td>300 seconds</td>
+<td><code>StreamAcceptor</code></td>
+</tr>
+<tr class="odd">
+<td>Pass phrase</td>
+<td>not empty; Argon2id parameters bounded</td>
+<td>fixed</td>
+</tr>
+<tr class="even">
+<td>Password hash parameters read from a stored row</td>
+<td>at most twice the store's own parameters</td>
+<td>fixed</td>
+</tr>
+<tr class="odd">
+<td>Policy validity (locally managed)</td>
+<td>10 years, renewed by the engine</td>
+<td><code>Engine::with_policy_validity</code></td>
+</tr>
+</tbody>
+</table>
+<p>Memory: the byte API (<code>seal</code>, <code>open</code>,
+<code>rewrap</code>) holds the whole envelope (and, for
+<code>seal</code>, the plaintext) in memory, so peak memory is a small
+multiple of the envelope size; for large data use the streaming API,
+whose memory is one 64 KiB chunk plus the envelope head (plus at most 4
+MiB of frame fingerprints for the two-pass <code>open_stream</code>)
+(measured by the test
+<code>several_hundred_mib_stream_with_bounded_memory</code>: a 320 MiB
+stream grows the peak resident size by under 64 MiB).</p>
+<hr />
+<p><em>Abri by Aarish Bhesania. Encryption that survives quantum and AI
+attacks.</em></p>
+</main>
+<footer>Abri by Aarish Bhesania. Apache-2.0. <a href="https://github.com/bhesaniaaarish/abri">Source on GitHub</a> · <a href="https://crates.io/crates/abri">crates.io</a> · <a href="https://docs.rs/abri">docs.rs</a></footer>
+</body>
+</html>

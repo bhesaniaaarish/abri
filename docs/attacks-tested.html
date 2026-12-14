@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Aarish Bhesania -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abri attacks tested: red team results | Abri by Aarish Bhesania</title>
+<meta name="description" content="Sixty attacks run against Abri, including algorithm breaks, downgrade, replay and key compromise, with the result and the test that checks each one.">
+<meta name="author" content="Aarish Bhesania">
+<meta name="keywords" content="Abri, post-quantum cryptography, break-survivable encryption, hybrid KEM, ML-KEM, FrodoKEM, ML-DSA, Rust cryptography, quantum-safe, crypto agility, Aarish Bhesania">
+<link rel="canonical" href="https://bhesaniaaarish.github.io/abri/attacks-tested.html">
+<meta property="og:title" content="Abri attacks tested: red team results">
+<meta property="og:description" content="Sixty attacks run against Abri, including algorithm breaks, downgrade, replay and key compromise, with the result and the test that checks each one.">
+<meta property="og:image" content="https://bhesaniaaarish.github.io/abri/brand/abri-social.png">
+<meta property="og:url" content="https://bhesaniaaarish.github.io/abri/attacks-tested.html">
+<meta property="og:type" content="article">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="brand/abri-emblem-512.png">
+<style>
+body{margin:0;background:#0e1b2a;color:#dfe7f1;font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+nav{position:sticky;top:0;background:rgba(14,27,42,.92);backdrop-filter:blur(10px);border-bottom:1px solid #22364d}
+nav div{max-width:960px;margin:auto;padding:0 20px;height:56px;display:flex;align-items:center;gap:18px;font-size:14px}
+nav img{width:28px;height:28px;border-radius:50%}nav b{color:#fff;margin-right:auto}
+a{color:#e3c53a}main{max-width:960px;margin:auto;padding:24px 20px 80px}
+h1,h2,h3{color:#fff;line-height:1.25}h2{border-bottom:1px solid #22364d;padding-bottom:6px;margin-top:2.2em}
+table{border-collapse:collapse;width:100%;display:block;overflow-x:auto;font-size:14px;margin:1em 0}
+th{background:#16283d;color:#fff;text-align:left}th,td{padding:8px 10px;border-bottom:1px solid #22364d;vertical-align:top}
+code{font:13px/1.5 ui-monospace,Consolas,monospace;background:#0a1420;padding:1px 4px;border-radius:4px}
+pre{background:#0a1420;border:1px solid #22364d;border-radius:8px;padding:14px;overflow-x:auto}pre code{padding:0}
+img{max-width:100%;height:auto;background:#fff;border-radius:8px}blockquote{border-left:3px solid #e3c53a;margin:1em 0;padding:0 16px;color:#b9c7d8}
+footer{border-top:1px solid #22364d;padding:24px 20px;text-align:center;font-size:13px;color:#8da0b6}
+</style>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"Abri attacks tested: red team results","description":"Sixty attacks run against Abri, including algorithm breaks, downgrade, replay and key compromise, with the result and the test that checks each one.","author":{"@type":"Person","name":"Aarish Bhesania","url":"https://github.com/bhesaniaaarish"},"url":"https://bhesaniaaarish.github.io/abri/attacks-tested.html","image":"https://bhesaniaaarish.github.io/abri/brand/abri-social.png","license":"https://www.apache.org/licenses/LICENSE-2.0","about":"Post-quantum and break-survivable cryptography"}
+</script>
+</head>
+<body>
+<nav><div><img src="brand/abri-emblem-512.png" alt="Abri emblem"><b>Abri</b><a href="./">Home</a><a href="whitepaper.html">White paper</a><a href="attacks-tested.html">Attacks tested</a><a href="use-cases.html">Use cases</a><a href="https://github.com/bhesaniaaarish/abri">GitHub</a></div></nav>
+<main>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+<!-- Copyright 2026 Aarish Bhesania -->
+
+<h1 id="attacks-tested">Attacks tested</h1>
+<p>This file lists every attack Abri has been run against, what the
+attacker held, where the test lives, and what happened on the final
+build. It also lists what is argued but not executed, and what Abri does
+not survive.</p>
+<p>Three kinds of evidence are used. A red team row is a live attack run
+by <code>abri redteam</code> against the real code with real ML-KEM-768,
+FrodoKEM-976, HQC-3 and P-384 (no stand-in strands). A test is a named
+Rust test in this repository. A TLA+ config is a model-checking run in
+<code>docs/formal</code>. Run the red team with
+<code>cargo build --release -p abri-cli &amp;&amp; target/release/abri redteam</code>;
+add <code>--only S06,T10</code> to run single rows. It prints a table
+and exits non-zero if a survival row fails or a broken-by-design row
+stops being broken.</p>
+<h2 id="results-on-the-final-build">Results on the final build</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Run</th>
+<th>Count</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Red team rows (<code>abri redteam</code>, release)</td>
+<td>60 rows: 56 survived, 4 broken by design as documented, 0
+unexpected, 7.9 s</td>
+</tr>
+<tr class="even">
+<td>Workspace tests
+(<code>cargo test --workspace --all-features --no-fail-fast</code>, dev
+profile, which the test-only features need)</td>
+<td>672 passed, 0 failed, 1 ignored. Per crate: abri 172 (45 unit, 126
+integration, 1 doc), abri-canary 47, abri-cli 26, abri-core 75,
+abri-envelope 83 (1 ignored), abri-ffi 25, abri-kel 70, abri-ops 21,
+abri-policy 55, abri-sig 64, abri-strands 34</td>
+</tr>
+<tr class="odd">
+<td>Tests referenced in this file</td>
+<td>62 named tests, all passed</td>
+</tr>
+<tr class="even">
+<td>Mutation matrix
+(<code>cargo test -p abri-cli --features mutants mutation_matrix</code>)</td>
+<td>6 mutants, red team wins against each, loses against the real build
+(1 test, passed)</td>
+</tr>
+<tr class="odd">
+<td>TLA+ configs (TLC)</td>
+<td>3 configs complete with no error, 5 counter-example configs report
+the expected violation (Section 8)</td>
+</tr>
+<tr class="even">
+<td>Reference check (<code>python3 scripts/check_attacks.py</code>)</td>
+<td>every <code>path::name</code>, red team id and config in this file
+resolves</td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-the-red-team-table">1. The red team table</h2>
+<p>Every row is one attack. "broken by design" rows are controls: they
+show that the test can win, and mark the documented limits (Section 5).
+A broken-by-design row that stops being broken fails the run, so a fix
+or a regression in the claim is noticed.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Attack</th>
+<th>Attacker had</th>
+<th>Test, red team row or TLA+ config</th>
+<th>Result on the final build</th>
+<th>Mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>One strand's shared secret handed over: ML-KEM-768</td>
+<td>Default record; the ML-KEM-768 shared secret; public data</td>
+<td><code>redteam::S01</code><br><code>crates/abri-core/src/dual.rs::weave_binds_every_byte_of_every_ss_ct_and_ekd</code></td>
+<td>survives</td>
+<td>weave key is a dual PRF of the 512-bit secret pair and every strand
+output (Theorem 1)</td>
+</tr>
+<tr class="even">
+<td>One strand's shared secret handed over: FrodoKEM-976</td>
+<td>the FrodoKEM-976 shared secret</td>
+<td><code>redteam::S02</code></td>
+<td>survives</td>
+<td>as S01</td>
+</tr>
+<tr class="odd">
+<td>One strand's shared secret handed over: HQC-3</td>
+<td>the HQC-3 shared secret</td>
+<td><code>redteam::S03</code></td>
+<td>survives</td>
+<td>as S01</td>
+</tr>
+<tr class="even">
+<td>One strand's shared secret handed over: P-384</td>
+<td>the P-384 shared secret</td>
+<td><code>redteam::S04</code></td>
+<td>survives</td>
+<td>as S01</td>
+</tr>
+<tr class="odd">
+<td>Every public-key strand broken, no relationship secret</td>
+<td>all four shared secrets; zero and random secret guesses</td>
+<td><code>redteam::S05</code><br><code>crates/abri-envelope/src/tests.rs::an_independent_pad_secret_is_needed_to_unmask</code></td>
+<td>survives</td>
+<td>the weave key still needs the secret pair; the pad needs a second
+secret (Theorem 1, Corollary 1)</td>
+</tr>
+<tr class="even">
+<td>Every public-key strand broken plus the relationship secret</td>
+<td>all four shared secrets and the relationship secret, not the pad
+secret</td>
+<td><code>redteam::S06</code><br><code>crates/abri-envelope/src/tests.rs::an_independent_pad_secret_is_needed_to_unmask</code><br><code>crates/abri-envelope/src/tests.rs::the_pad_is_bound_to_the_record_identifier_and_epoch</code></td>
+<td>survives</td>
+<td>the data key is masked by the independent pad: D = mu XOR pi (R1,
+Theorem 1a)</td>
+</tr>
+<tr class="odd">
+<td>Secret, pad secret and every strand together</td>
+<td>all four shared secrets, relationship secret, pad secret</td>
+<td><code>redteam::S07</code></td>
+<td><strong>broken by design</strong></td>
+<td>Corollary 1: nothing is left that is not recoverable; proves the
+test can win</td>
+</tr>
+<tr class="even">
+<td>The relationship secret alone</td>
+<td>relationship secret only; every strand unbroken</td>
+<td><code>redteam::S08</code></td>
+<td>survives</td>
+<td>strand IND-CCA security still hides the shared secrets (Theorem
+2)</td>
+</tr>
+<tr class="odd">
+<td>Both secrets, every strand unbroken</td>
+<td>relationship secret and pad secret; no strand output</td>
+<td><code>redteam::S09</code></td>
+<td>survives</td>
+<td>at least one strand must hold (Theorem 2)</td>
+</tr>
+<tr class="even">
+<td>The decapsulation keys alone</td>
+<td>every decapsulation key; no secret</td>
+<td><code>redteam::S10</code></td>
+<td>survives</td>
+<td>decapsulation keys give the strand outputs and nothing more (as
+S05)</td>
+</tr>
+<tr class="odd">
+<td>The pad key alone (2-of-2)</td>
+<td>the independent pad secret only</td>
+<td><code>redteam::S11</code></td>
+<td>survives</td>
+<td>the pad masks D but the wrap key needs the secret and a strand</td>
+</tr>
+<tr class="even">
+<td>Pad secret plus every strand, no relationship secret</td>
+<td>pad secret and all four shared secrets</td>
+<td><code>redteam::S12</code></td>
+<td>survives</td>
+<td>the weave key needs the relationship secret (2-of-2 in the other
+direction)</td>
+</tr>
+<tr class="odd">
+<td>Both secrets plus all strands but one</td>
+<td>both secrets and three of four shared secrets (each strand left out
+in turn)</td>
+<td><code>redteam::S13</code></td>
+<td>survives</td>
+<td>one unbroken strand keeps the weave key unknown (Theorem 2)</td>
+</tr>
+<tr class="even">
+<td>Derived pad: relationship secret plus every strand</td>
+<td>relationship secret and all four shared secrets; pad derived from
+the secret (kind 1)</td>
+<td><code>redteam::S14</code></td>
+<td><strong>broken by design</strong></td>
+<td>documented limit: with no independent pad the secret and all strands
+open the record (Corollary 1)</td>
+</tr>
+<tr class="odd">
+<td>Derived pad: relationship secret plus all strands but one</td>
+<td>relationship secret and three of four shared secrets (each left out
+in turn)</td>
+<td><code>redteam::S15</code></td>
+<td>survives</td>
+<td>one unbroken strand still protects the weave key</td>
+</tr>
+<tr class="even">
+<td>First contact: every strand broken</td>
+<td>all four shared secrets; no secret exists</td>
+<td><code>redteam::S16</code><br><code>crates/abri-envelope/src/tests.rs::first_contact_is_flagged_and_uses_zero_secret</code></td>
+<td><strong>broken by design</strong></td>
+<td>documented limit: first contact rests on the strands alone and is
+flagged no_pad (Theorem 1b)</td>
+</tr>
+<tr class="odd">
+<td>First contact: all strands but one broken</td>
+<td>three of four shared secrets (each left out in turn)</td>
+<td><code>redteam::S17</code></td>
+<td>survives</td>
+<td>the weave needs every strand output; one unbroken family
+suffices</td>
+</tr>
+<tr class="even">
+<td>Compact with the secret strand: both strands broken, no secret</td>
+<td>ML-KEM-768 and P-384 shared secrets</td>
+<td><code>redteam::S18</code></td>
+<td>survives</td>
+<td>the secret strand carries the weave even in Compact</td>
+</tr>
+<tr class="odd">
+<td>Compact with the secret strand: strands and relationship secret</td>
+<td>both shared secrets and the relationship secret; pad guessed</td>
+<td><code>redteam::S19</code><br><code>crates/abri-envelope/src/tests.rs::an_independent_pad_secret_is_needed_to_unmask</code></td>
+<td>survives</td>
+<td>independent pad (R1)</td>
+</tr>
+<tr class="even">
+<td>Custody failure: decapsulation keys with the relationship
+secret</td>
+<td>every decapsulation key and the relationship secret; no pad
+secret</td>
+<td><code>redteam::S20</code></td>
+<td>survives</td>
+<td>the independent pad secret is in separate custody (R1, R2)</td>
+</tr>
+<tr class="odd">
+<td>Bit flips across the record</td>
+<td>an envelope; an active network position</td>
+<td><code>redteam::T01</code><br><code>crates/abri-envelope/src/tests.rs::every_bit_flip_in_a_single_recipient_record_is_rejected</code></td>
+<td>survives</td>
+<td>header and wrap are in the wrap associated data; body chunks carry
+AEAD tags (every layer)</td>
+</tr>
+<tr class="even">
+<td>Truncation at every stride and at the end</td>
+<td>an envelope</td>
+<td><code>redteam::T02</code><br><code>crates/abri-envelope/src/tests.rs::truncation_and_extension_of_a_record_are_rejected</code><br><code>crates/abri/tests/streaming.rs::truncated_and_damaged_envelopes_never_open</code></td>
+<td>survives</td>
+<td>length-prefixed framing, wrap associated data over the body
+digest</td>
+</tr>
+<tr class="odd">
+<td>Reorder: chunks swapped, wraps swapped</td>
+<td>an envelope</td>
+<td><code>redteam::T03</code><br><code>crates/abri-envelope/src/tests.rs::wraps_cannot_be_stripped_added_or_moved</code></td>
+<td>survives</td>
+<td>the chunk nonce carries the position; the recipient set digest is
+ordered</td>
+</tr>
+<tr class="even">
+<td>Duplicate a chunk, duplicate a wrap</td>
+<td>an envelope</td>
+<td><code>redteam::T04</code><br><code>crates/abri-envelope/src/tests.rs::stream_truncation_reordering_duplication_rejected</code></td>
+<td>survives</td>
+<td>position in the nonce; duplicate recipients refused at parse</td>
+</tr>
+<tr class="odd">
+<td>Drop the final chunk, append chunks, empty body</td>
+<td>an envelope</td>
+<td><code>redteam::T05</code><br><code>crates/abri-envelope/src/tests.rs::chunk_level_truncation_of_a_record_body_is_rejected</code></td>
+<td>survives</td>
+<td>the final flag is in the nonce; the body digest is in the wrap
+associated data</td>
+</tr>
+<tr class="even">
+<td>Splice a wrap from another record</td>
+<td>two records to the same recipient</td>
+<td><code>redteam::T06</code><br><code>crates/abri-envelope/src/tests.rs::wraps_cannot_be_stripped_added_or_moved</code></td>
+<td>survives</td>
+<td>the weave binds header_core and the wrap associated data binds the
+body digest</td>
+</tr>
+<tr class="odd">
+<td>Splice the key commitment (or header) from another record</td>
+<td>two records to the same recipient</td>
+<td><code>redteam::T07</code></td>
+<td>survives</td>
+<td>the commitment is inside header_core, which every wrap binds</td>
+</tr>
+<tr class="even">
+<td>Splice the body of another record</td>
+<td>two records to the same recipient</td>
+<td><code>redteam::T08</code></td>
+<td>survives</td>
+<td>the wrap associated data binds the body digest</td>
+</tr>
+<tr class="odd">
+<td>Wrap count and recipient set changed</td>
+<td>a two-recipient record; remove a wrap and correct the count, or
+raise the count</td>
+<td><code>redteam::T09</code><br><code>crates/abri-envelope/src/tests.rs::the_wrap_count_is_authenticated</code><br><code>crates/abri/tests/presets.rs::envelope_length_and_wrap_count_are_bounded</code></td>
+<td>survives</td>
+<td>wrap_count and the ordered recipient digest are in every wrap's
+associated data (R12)</td>
+</tr>
+<tr class="even">
+<td>Mailbox misdirection: recipient_id relabelled</td>
+<td>a record sealed to one mailbox; a second mailbox with the same
+strand keys</td>
+<td><code>redteam::T10</code><br><code>crates/abri-envelope/src/tests.rs::a_wrap_is_bound_to_the_keys_of_the_recipient_it_names</code></td>
+<td>survives</td>
+<td>recipient_id is in the wrap prefix, the recipient digest and the key
+digest (R11)</td>
+</tr>
+<tr class="odd">
+<td>Profile, cascade_layers, intent and seal time rewritten</td>
+<td>an envelope; a header editor</td>
+<td><code>redteam::T11</code><br><code>crates/abri/tests/presets.rs::tampering_wrong_identity_and_aad_are_refused</code></td>
+<td>survives</td>
+<td>every header byte is inside header_core and so inside wrap_core and
+the wrap associated data</td>
+</tr>
+<tr class="even">
+<td>no_pad flag stripped from a first-contact record, or added to a
+masked one</td>
+<td>an envelope</td>
+<td><code>redteam::T12</code><br><code>crates/abri-envelope/src/tests.rs::the_no_pad_flag_is_set_only_at_first_contact_and_is_authenticated</code></td>
+<td>survives</td>
+<td>the flag is authenticated by the header; a first-contact wrap needs
+it at parse (R3)</td>
+</tr>
+<tr class="odd">
+<td>Locator forgery: random, tag flipped, epoch flipped</td>
+<td>an envelope</td>
+<td><code>redteam::T13</code><br><code>crates/abri/tests/regression_selection.rs::fa4_forged_locators_are_cheap_to_refuse</code></td>
+<td>survives</td>
+<td>128-bit locator tag, keyed hint; a forged locator is refused before
+any strand work (R8)</td>
+</tr>
+<tr class="even">
+<td>Replay of a captured record, and of a single-use payment record</td>
+<td>a captured envelope, no keys</td>
+<td><code>redteam::F01</code><br><code>crates/abri/tests/presets.rs::handshake_replay_does_not_reset_the_replay_window</code></td>
+<td>survives</td>
+<td>record identifier store: one open per identifier (A-02); payment-otp
+is single use</td>
+</tr>
+<tr class="odd">
+<td>Stream messages replayed, duplicated, damaged, truncated, wrong
+associated data</td>
+<td>captured session messages</td>
+<td><code>redteam::F02</code><br><code>crates/abri-envelope/src/tests.rs::stream_replay_is_rejected_and_forgery_does_not_burn_a_sequence</code><br><code>crates/abri-envelope/src/tests.rs::shared_and_persisted_replay_store_rejects_replays_across_workers</code></td>
+<td>survives</td>
+<td>per-window replay window with a store, sequence in the nonce, AEAD
+tag</td>
+</tr>
+<tr class="even">
+<td>Streamed envelope truncated, frames reordered, duplicated, dropped,
+extended, bit-flipped</td>
+<td>a streamed envelope</td>
+<td><code>redteam::F03</code><br><code>crates/abri-envelope/src/tests.rs::stream_truncation_reordering_duplication_rejected</code></td>
+<td>survives</td>
+<td>STREAM nonce (counter and final flag), body digest in the trailer
+tags, nothing released before the trailer verifies</td>
+</tr>
+<tr class="odd">
+<td>Mailbox misdirection: a record for one mailbox given to another
+identity</td>
+<td>an envelope for alice; bob's identity</td>
+<td><code>redteam::F04</code><br><code>crates/abri/tests/regression_ext.rs::the_locator_search_is_scoped_to_the_addressed_mailbox</code></td>
+<td>survives</td>
+<td>no wrap addressed to the identity; weave under keys the identity
+lacks</td>
+</tr>
+<tr class="even">
+<td>First-contact downgrade: seal with the public bundle only to an
+established relationship</td>
+<td>the recipient's public bundle</td>
+<td><code>redteam::F05</code><br><code>crates/abri/tests/presets.rs::receiver_pins_the_intent_and_refuses_first_contact_downgrade</code><br><code>crates/abri/tests/presets.rs::stream_accept_refuses_first_contact_unless_allowed</code></td>
+<td>survives</td>
+<td>first contact refused unless the receiver allows it, and reported as
+first_contact when allowed</td>
+</tr>
+<tr class="odd">
+<td>no_pad (first contact) on payment-otp from a rogue sender</td>
+<td>a rogue sender with a weaker policy and a valid signing key</td>
+<td><code>redteam::F06</code><br><code>crates/abri/tests/phase2.rs::payment_otp_refuses_first_contact_and_no_pad</code></td>
+<td>survives</td>
+<td>the receiver's intent forbids first contact; the honest engine
+refuses to seal it (R3)</td>
+</tr>
+<tr class="even">
+<td>Profile downgrade and migration-mode floor bypass</td>
+<td>a rogue sender that seals a Maximum intent as Compact</td>
+<td><code>redteam::F07</code><br><code>crates/abri/tests/regression_ext.rs::migration_mode_keeps_the_floor</code><br><code>crates/abri/tests/presets.rs::hop_rewrap_refuses_compromised_strands_but_migration_opens_them</code><br><code>docs/formal/Policy.cfg</code></td>
+<td>survives</td>
+<td>the receiver's floor for the intent applies in open and in
+open_for_migration (A-01)</td>
+</tr>
+<tr class="odd">
+<td>Secrecy-horizon expiry</td>
+<td>an envelope opened 91 days after sealing under a 90 day horizon</td>
+<td><code>redteam::F08</code><br><code>crates/abri/tests/regression_ext.rs::the_secrecy_horizon_is_enforced_at_open</code><br><code>crates/abri/tests/presets.rs::horizon_is_an_error_not_a_flag</code></td>
+<td>survives</td>
+<td>the horizon is enforced at open (strict intent), an error and not a
+flag</td>
+</tr>
+<tr class="even">
+<td>Epoch jump: a seal beyond the epoch window ahead</td>
+<td>the relationship secret ratcheted past MAX_EPOCH_AHEAD</td>
+<td><code>redteam::F09</code><br><code>crates/abri/tests/presets.rs::forged_far_epoch_is_refused_before_any_secret_work</code><br><code>crates/abri/tests/regression_ext.rs::a_sender_cannot_step_beyond_what_the_receiver_holds</code></td>
+<td>survives</td>
+<td>MAX_EPOCH_AHEAD is checked before any ratchet work</td>
+</tr>
+<tr class="odd">
+<td>Stale epoch: a stolen old epoch secret after the receiver moved
+on</td>
+<td>the epoch-0 secret; receiver at epoch 40; retention configured to
+the maximum</td>
+<td><code>redteam::F10</code><br><code>crates/abri-envelope/src/tests.rs::old_epoch_secret_cannot_open_new_epoch_record</code><br><code>crates/abri/tests/regression_ext.rs::retained_epochs_are_erased_only_outside_the_window_and_past_the_deadline</code></td>
+<td>survives</td>
+<td>retention never exceeds MAX_EPOCH_BEHIND and the hint window ends
+there (R22)</td>
+</tr>
+<tr class="even">
+<td>Handshake flood from one sender</td>
+<td>300 handshakes from a sender with a valid secret</td>
+<td><code>redteam::F11</code><br><code>crates/abri/tests/regression_ext.rs::the_handshake_acceptor_is_bounded_and_rate_limited</code></td>
+<td>survives</td>
+<td>per-sender rate and a bounded acceptor; other senders are
+unaffected</td>
+</tr>
+<tr class="odd">
+<td>Forged advisory: rogue quorum and damaged signature</td>
+<td>three rogue officer keys; an honest advisory with a flipped
+signature byte</td>
+<td><code>redteam::F12</code><br><code>crates/abri/tests/anchor.rs::b07_advisories_need_authority_issuers_delegated_in_the_certified_log</code></td>
+<td>survives</td>
+<td>issuer keys are the receiver's, quorum of valid signatures
+required</td>
+</tr>
+<tr class="even">
+<td>Forged advisory against an anchored engine</td>
+<td>three rogue officer keys; the honest keys with a rogue signature
+set</td>
+<td><code>redteam::K01</code><br><code>crates/abri/tests/anchor.rs::b07_advisories_need_authority_issuers_delegated_in_the_certified_log</code><br><code>docs/formal/KelAdv.cfg</code></td>
+<td>survives</td>
+<td>issuers are the keys delegated in the certified log; a quorum of
+valid signatures is required</td>
+</tr>
+<tr class="odd">
+<td>Stolen authority key delegates its own issuers and signs an
+advisory</td>
+<td>the authority key; three fresh issuer keys; the controller escapes
+inside the delay</td>
+<td><code>redteam::K02</code><br><code>crates/abri-kel/src/tests.rs::primary_escape_revokes_all_earlier_delegations_and_issuers</code><br><code>crates/abri/tests/anchor.rs::fa3_duplicate_and_thief_issuers_never_count</code><br><code>docs/formal/KelFA3.cfg</code></td>
+<td>survives</td>
+<td>new issuers take effect after the reserve delay; a primary escape
+voids every delegation</td>
+</tr>
+<tr class="even">
+<td>Revoke-all issuers with a stolen authority key</td>
+<td>the authority key; revocation of every advisory issuer</td>
+<td><code>redteam::K03</code><br><code>crates/abri-kel/src/tests.rs::revoke_all_issuers_attack_is_delayed_and_an_escape_cancels_it</code><br><code>crates/abri/tests/anchor.rs::revoke_all_issuers_attack_leaves_the_anchored_quorum_in_place</code><br><code>crates/abri-kel/src/tests.rs::revoke_down_to_one_issuer_does_not_lower_the_quorum</code><br><code>docs/formal/KelAdv.cfg</code></td>
+<td>survives</td>
+<td>revocation below the issuer floor is delayed and alerted; the
+threshold keeps its basis (no one-key quorum)</td>
+</tr>
+<tr class="odd">
+<td>Competing reserve escape: authority actions while one is
+pending</td>
+<td>the authority key while a reserve escape is pending</td>
+<td><code>redteam::K04</code><br><code>crates/abri-kel/src/tests.rs::a_pending_reserve_escape_blocks_a_second_one</code><br><code>crates/abri-kel/src/tests.rs::thief_cannot_outrun_a_pending_reserve_escape</code><br><code>docs/formal/Kel.cfg</code></td>
+<td>survives</td>
+<td>a pending escape freezes a second escape, new issuers and
+revocations; only a primary escape supersedes (R28)</td>
+</tr>
+<tr class="even">
+<td>Banked canary claim fired later, forged head, head from the
+future</td>
+<td>a solved keyless canary claim and an old checkpoint head</td>
+<td><code>redteam::K05</code><br><code>crates/abri/tests/anchor.rs::rb12_canary_claims_drive_the_response_ladder</code><br><code>crates/abri-policy/src/detector.rs::canary_presentations_and_weak_claims_only_alarm</code><br><code>docs/formal/KelFA1.cfg</code></td>
+<td>survives</td>
+<td>a claim acts only when bound to a recent certified checkpoint
+head</td>
+</tr>
+<tr class="odd">
+<td>Worst-case mode: seal without the secret strand after every
+public-key family fell</td>
+<td>an advisory that marks every KEM and signature family Compromised;
+the recipient's public bundle</td>
+<td><code>redteam::C1</code><br><code>crates/abri/tests/anchor.rs::b07_worst_case_refuses_operational_signatures_and_keeps_authority_and_pairwise_paths</code><br><code>crates/abri-policy/src/policy.rs::secret_strand_rules_decision_13</code></td>
+<td>survives</td>
+<td>policy: the secret strand is required in worst-case mode, an error
+and not a fallback (check 1)</td>
+</tr>
+<tr class="even">
+<td>Key-half isolation: one key half moved, the other half's output
+observed</td>
+<td>the ability to flip one half of a key pair</td>
+<td><code>redteam::C2</code><br><code>crates/abri-core/src/dual.rs::dkdf_with_one_half_zeroed_differs_from_the_other_construction_alone</code></td>
+<td>survives</td>
+<td>dkdf_pair feeds k only to KMAC256 and h only to HMAC-SHA-512 (check
+2)</td>
+</tr>
+<tr class="odd">
+<td>Epoch erasure: a strict ratchet step, then the old epoch</td>
+<td>the epoch-0 pair, then a receiver that advanced</td>
+<td><code>redteam::C3</code><br><code>crates/abri/tests/regression_ext.rs::retained_epochs_are_erased_only_outside_the_window_and_past_the_deadline</code><br><code>crates/abri/tests/keystore.rs::ratchet_persistence_keeps_no_earlier_epoch</code></td>
+<td>survives</td>
+<td>the window is erased by a strict step; the ratchet is one way (check
+3)</td>
+</tr>
+<tr class="even">
+<td>Re-wrap independence: every old key and secret against the new
+wrap</td>
+<td>all decapsulation keys, relationship secret and pad of the old
+recipient</td>
+<td><code>redteam::C4</code><br><code>crates/abri-envelope/src/tests.rs::rewrap_carries_mu_and_remask_moves_it_to_a_new_relationship</code><br><code>crates/abri-ops/tests/ops.rs::rewrap_to_several_recipients_and_first_contact</code></td>
+<td>survives</td>
+<td>the new wrap is woven to new strands under a new secret and pad
+(check 4)</td>
+</tr>
+<tr class="odd">
+<td>Re-wrap keeps the data key: the old data key against the re-wrapped
+body</td>
+<td>the data key of the old record</td>
+<td><code>redteam::C4b</code></td>
+<td><strong>broken by design</strong></td>
+<td>documented limit: a re-wrap changes who can unwrap, not D; use
+re-encryption after a key leak</td>
+</tr>
+<tr class="even">
+<td>Re-encryption: the old data key against the re-encrypted record</td>
+<td>the data key of the old record</td>
+<td><code>redteam::C4c</code></td>
+<td>survives</td>
+<td>re-encryption seals fresh data under a fresh data key</td>
+</tr>
+<tr class="odd">
+<td>Cascade independence: every layer key but one</td>
+<td>all layer keys but one, for two and three layers</td>
+<td><code>redteam::C5</code><br><code>crates/abri-envelope/src/tests.rs::cascade_layer_keys_are_independent_and_label_separated</code></td>
+<td>survives</td>
+<td>each layer authenticates under its own derived key; one missing key
+blocks the open (check 5)</td>
+</tr>
+<tr class="even">
+<td>Commitment split: one key half flipped, the commitment halves
+compared</td>
+<td>the ability to flip one half of a key pair</td>
+<td><code>redteam::C6</code><br><code>crates/abri-core/src/dual.rs::dcommit_halves_see_only_their_own_key_half</code></td>
+<td>survives</td>
+<td>dcommit computes each half from its own key half alone (check
+6)</td>
+</tr>
+<tr class="odd">
+<td>Hold safety: a Hold placed by automation, acceptance compared</td>
+<td>forged twin and decapsulation signals driving the detector</td>
+<td><code>redteam::C7</code><br><code>crates/abri-policy/tests/regression_policy.rs::b10_hold_never_reweaves_a_compromised_strand</code><br><code>crates/abri-policy/tests/regression_policy.rs::b10_hold_stops_counting_or_flags</code><br><code>docs/formal/Policy.cfg</code><br><code>docs/formal/PolicyFlags.cfg</code></td>
+<td>survives</td>
+<td>automation may add protection or alarm; it cannot change acceptance
+(check 7)</td>
+</tr>
+<tr class="even">
+<td>First-contact gate: an old first-contact record opened in worst-case
+mode</td>
+<td>a record sealed before the break; the opt-in to first contact</td>
+<td><code>redteam::C8</code><br><code>crates/abri-policy/src/policy.rs::secret_strand_rules_decision_13</code></td>
+<td>survives</td>
+<td>worst-case policy refuses to open without a secret strand: an error,
+not a flag (check 8)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="what-each-result-means">What each result means</h3>
+<ul>
+<li>survives: the attacker did not obtain the plaintext, a forged record
+was refused, or the forbidden action was refused. The row passes only if
+the honest control opens in the same fixture.</li>
+<li>broken by design: the attacker wins, and the paper says so (Section
+5).</li>
+</ul>
+<h2 id="2-the-sixteen-assembled-record-attacks">2. The sixteen
+assembled-record attacks</h2>
+<p>These are the sixteen attacks an outside review ran against a model
+of the assembled record (nominal KEMs). Each is re-run here on real KEMs
+and the real code. The replay row now shows refused (finding A-02,
+closed by the record replay store); in that review it was accepted every
+time.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Attack</th>
+<th>Attacker had</th>
+<th>Test, red team row or TLA+ config</th>
+<th>Result on the final build</th>
+<th>Mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>One bit flipped in the body</td>
+<td>active network position</td>
+<td><code>redteam::T01</code></td>
+<td>survives</td>
+<td>outer-layer AEAD tag</td>
+</tr>
+<tr class="even">
+<td>Header intent rewritten</td>
+<td>header editor</td>
+<td><code>redteam::T11</code></td>
+<td>survives</td>
+<td>header is inside the wrap associated data</td>
+</tr>
+<tr class="odd">
+<td>Header chunk size rewritten</td>
+<td>header editor</td>
+<td><code>redteam::T11</code></td>
+<td>survives</td>
+<td>as above</td>
+</tr>
+<tr class="even">
+<td>Chunks 1 and 2 swapped</td>
+<td>network position</td>
+<td><code>redteam::T03</code></td>
+<td>survives</td>
+<td>the nonce carries the position</td>
+</tr>
+<tr class="odd">
+<td>Final chunk dropped</td>
+<td>network position</td>
+<td><code>redteam::T05</code></td>
+<td>survives</td>
+<td>the final flag is in the nonce</td>
+</tr>
+<tr class="even">
+<td>A chunk duplicated in another position</td>
+<td>network position</td>
+<td><code>redteam::T04</code></td>
+<td>survives</td>
+<td>position in the nonce</td>
+</tr>
+<tr class="odd">
+<td>Caller AAD changed</td>
+<td>network position</td>
+<td><code>redteam::F03</code><br><code>crates/abri/tests/presets.rs::tampering_wrong_identity_and_aad_are_refused</code></td>
+<td>survives</td>
+<td>the chunk AAD binds it</td>
+</tr>
+<tr class="even">
+<td>Wrap spliced in from another record</td>
+<td>two records to one recipient</td>
+<td><code>redteam::T06</code></td>
+<td>survives</td>
+<td>the weave binds header_core</td>
+</tr>
+<tr class="odd">
+<td>Commitment replaced from another record</td>
+<td>two records to one recipient</td>
+<td><code>redteam::T07</code></td>
+<td>survives</td>
+<td>the commitment is inside header_core, checked before any chunk is
+decrypted</td>
+</tr>
+<tr class="even">
+<td>Envelope given to a different mailbox</td>
+<td>a second mailbox</td>
+<td><code>redteam::T10</code><br><code>redteam::F04</code></td>
+<td>survives</td>
+<td>recipient_id bound four ways (R11)</td>
+</tr>
+<tr class="odd">
+<td>Woven under the zero secret, flag says otherwise</td>
+<td>envelope editor</td>
+<td><code>redteam::T12</code></td>
+<td>survives</td>
+<td>no_pad is authenticated; a first-contact wrap needs it at parse
+(R3)</td>
+</tr>
+<tr class="even">
+<td>Body rewritten under a key the attacker knows</td>
+<td>envelope editor</td>
+<td><code>redteam::T08</code></td>
+<td>survives</td>
+<td>the wrap associated data binds the body digest</td>
+</tr>
+<tr class="odd">
+<td>Honest first contact</td>
+<td>a public bundle</td>
+<td><code>redteam::F05</code></td>
+<td>accepted as designed</td>
+<td>policy decides; reported as first_contact, refused unless the
+receiver allows it</td>
+</tr>
+<tr class="even">
+<td>Replay of the whole envelope</td>
+<td>a captured envelope, no keys</td>
+<td><code>redteam::F01</code></td>
+<td><strong>refused</strong> (A-02)</td>
+<td>record identifier store; one open per identifier (was accepted
+before A-02)</td>
+</tr>
+<tr class="odd">
+<td>Every strand broken, no secret (Default)</td>
+<td>all four shared secrets</td>
+<td><code>redteam::S05</code></td>
+<td>survives</td>
+<td>weave key needs the secret pair (Theorem 1)</td>
+</tr>
+<tr class="even">
+<td>Every strand broken, no secret (Compact, first contact)</td>
+<td>both shared secrets, no secret exists</td>
+<td><code>redteam::S16</code></td>
+<td><strong>broken by design</strong></td>
+<td>Theorem 1b: a Compact first-contact wrap has no secret strand to
+add</td>
+</tr>
+</tbody>
+</table>
+<p>Thirteen of the sixteen are rejected outright, and the other three
+behave as designed: honest first contact opens because that is what
+first contact is for, replay is refused by the store, and the Compact
+first-contact row is a documented limit.</p>
+<h2 id="3-the-six-executed-check-categories-primitives-and-assembly">3.
+The six executed check categories (primitives and assembly)</h2>
+<p>An outside review executed these against the constructions in a
+separate implementation. They are re-run here by our own tests in the
+repository.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Attack</th>
+<th>Attacker had</th>
+<th>Test, red team row or TLA+ config</th>
+<th>Result on the final build</th>
+<th>Mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>KMAC256 is not SP 800-185</td>
+<td>independent implementation</td>
+<td><code>crates/abri-core/src/dual/kat_tests.rs::kmac256_sp800_185_sample_set</code><br><code>crates/abri-core/src/dual/kat_tests.rs::acvp_kmac256_vectors</code></td>
+<td>survives</td>
+<td>NIST samples 4 to 6 and ACVP vectors match</td>
+</tr>
+<tr class="even">
+<td>HMAC-SHA-512 is not RFC 4231</td>
+<td>independent implementation</td>
+<td><code>crates/abri-core/src/dual/kat_tests.rs::rfc4231_all_test_cases</code><br><code>crates/abri-core/src/dual/kat_tests.rs::wycheproof_hmac_sha512</code></td>
+<td>survives</td>
+<td>RFC 4231 and Wycheproof vectors match</td>
+</tr>
+<tr class="odd">
+<td>Label collision</td>
+<td>registry, derived pair labels</td>
+<td><code>crates/abri-core/src/labels.rs::the_whole_registry_is_prefix_free</code><br><code>crates/abri-core/src/labels.rs::derived_pair_labels_never_collide_with_registered_labels</code></td>
+<td>survives</td>
+<td>prefix-free registry, no derived label equals a registered
+label</td>
+</tr>
+<tr class="even">
+<td>Transcript ambiguity</td>
+<td>reorder, drop, duplicate, swap, shift fields</td>
+<td><code>crates/abri-core/src/dual.rs::weave_length_prefixes_keep_fields_apart</code><br><code>crates/abri-core/src/dual.rs::weave_binds_every_byte_of_every_ss_ct_and_ekd</code><br><code>crates/abri-core/src/dual.rs::digest2_separates_labels_and_part_boundaries</code></td>
+<td>survives</td>
+<td>length-prefixed fields, fixed 64-byte header digest</td>
+</tr>
+<tr class="odd">
+<td>Dual-PRF separation</td>
+<td>distinct labels and inputs</td>
+<td><code>crates/abri-core/src/dual.rs::dkdf_with_one_half_zeroed_differs_from_the_other_construction_alone</code><br><code>redteam::C2</code></td>
+<td>survives</td>
+<td>each half sees only its own key half</td>
+</tr>
+<tr class="even">
+<td>Downgrade: seal Compact, claim Default</td>
+<td>sender claims a higher profile</td>
+<td><code>crates/abri/tests/presets.rs::receiver_pins_the_intent_and_refuses_first_contact_downgrade</code><br><code>redteam::F07</code></td>
+<td>survives</td>
+<td>profile derived from the strands present; the claim kept apart
+(profile_diverges)</td>
+</tr>
+<tr class="odd">
+<td>Strip FrodoKEM and HQC from a Default wrap</td>
+<td>wrap editor</td>
+<td><code>redteam::T11</code><br><code>redteam::F07</code></td>
+<td>survives</td>
+<td>FloorNotMet at the receiver floor</td>
+</tr>
+<tr class="even">
+<td>Strip the secret strand, set first contact</td>
+<td>wrap editor</td>
+<td><code>redteam::T12</code><br><code>redteam::F06</code></td>
+<td>survives</td>
+<td>SecretStrandRequired or FirstContactRestricted</td>
+</tr>
+<tr class="odd">
+<td>Composite signature downgrade</td>
+<td>one component forged</td>
+<td><code>crates/abri-sig/tests/composites.rs::operational_every_component_must_verify</code></td>
+<td>survives</td>
+<td>every component must verify</td>
+</tr>
+</tbody>
+</table>
+<p>The sixth category of that review (quantum cost of the primitives) is
+an estimate, not a test; see Section 4.</p>
+<h2 id="4-argued-in-the-paper-not-executed">4. Argued in the paper, not
+executed</h2>
+<p>These claims rest on a proof or an argument. No test attacks them,
+because the attack would be a cryptanalytic break of a primitive.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Claim</th>
+<th>Where argued</th>
+<th>Why it is not executed</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The weave key is a PRF if either KMAC256 or HMAC-SHA-512 is (dual
+PRF)</td>
+<td>Lemma 1, Lemma 2 and Theorem 1 (with pad: 1a; first contact:
+1b)</td>
+<td>reduction to the primitives; the tests check separability and
+vectors, not pseudo-randomness</td>
+</tr>
+<tr class="even">
+<td>A record is safe unless the secret and every strand are broken</td>
+<td>Corollary 1 and Theorem 2</td>
+<td>a break of ML-KEM, FrodoKEM, HQC or P-384 is not available to run;
+the red team simulates it by handing over the shared secret</td>
+</tr>
+<tr class="odd">
+<td>The data key stays hidden if either cascade AEAD family holds</td>
+<td>Proposition 5 (cascade AEAD)</td>
+<td>requires breaking AES-256-GCM, ChaCha20-Poly1305 or
+Ascon-AEAD128</td>
+</tr>
+<tr class="even">
+<td>The commitment is binding unless the stated number of hash families
+fail, and hiding if either PRF holds</td>
+<td>Proposition 4</td>
+<td>requires a collision in SHA3-256, SHA-512/256, BLAKE3 or
+TurboSHAKE256</td>
+</tr>
+<tr class="odd">
+<td>Quantum cost: 2^128 for 256-bit keys, 2^96 for the FrodoKEM-976
+secret, Shor on P-384</td>
+<td>cost table in the paper</td>
+<td>an estimate of the best known generic attack, not a test</td>
+</tr>
+<tr class="even">
+<td>A forged locator matches with probability 2^-32 (hint) and 2^-128
+(tag) per attempt</td>
+<td>locator, Section 3.4</td>
+<td>a probabilistic bound; forged locators are tested for cost and
+refusal (<code>redteam::T13</code>)</td>
+</tr>
+<tr class="odd">
+<td>Witness safety holds for up to f faulty witnesses</td>
+<td>Theorem 8 and Proposition 9</td>
+<td>the test and the model check f = 1; larger f is argued</td>
+</tr>
+<tr class="even">
+<td>Ratchet one-wayness and forward secrecy</td>
+<td>Proposition 6</td>
+<td>a break of KMAC256</td>
+</tr>
+</tbody>
+</table>
+<p>Theorem numbers refer to the paper
+(<code>docs/WHITEPAPER.md</code>).</p>
+<h3
+id="compact-secret-bearing-wraps-versus-first-contact-wraps">Compact:
+secret-bearing wraps versus first-contact wraps</h3>
+<p>Two different things share the Compact name, and they are covered by
+different theorems.</p>
+<ul>
+<li>A Compact wrap that carries the secret strand (an established
+relationship) is woven under the 512-bit relationship secret, and the
+data key is masked by the pad. It is covered by Theorem 1a. Breaking
+both its public-key strands does not open it
+(<code>redteam::S18</code>), and adding the relationship secret still
+does not, because the independent pad is missing
+(<code>redteam::S19</code>).</li>
+<li>A Compact wrap at first contact has no secret and no pad (flag
+no_pad). It is covered by Theorem 1b, which needs one unbroken strand.
+With both strands broken it is open (<code>redteam::S16</code>, broken
+by design). First-contact Compact is limited to short payloads by policy
+and refused for payment-otp (<code>redteam::F06</code>).</li>
+</ul>
+<h2 id="5-known-limits-what-abri-does-not-survive">5. Known limits (what
+Abri does not survive)</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Limit</th>
+<th>What the attacker needs</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Secret plus every strand plus the independent pad</td>
+<td>the relationship secret, the pad secret and all four shared
+secrets</td>
+<td><code>redteam::S07</code> (Corollary 1)</td>
+</tr>
+<tr class="even">
+<td>Derived pad (kind 1) with the secret and every strand</td>
+<td>the relationship secret and all four shared secrets; no independent
+pad exists</td>
+<td><code>redteam::S14</code>; use an independent pad (kind 2) for
+long-lived data</td>
+</tr>
+<tr class="odd">
+<td>First contact with every strand broken</td>
+<td>all shared secrets of the record; there is no secret at first
+contact</td>
+<td><code>redteam::S16</code> (Theorem 1b); the record is flagged and
+policy can refuse it</td>
+</tr>
+<tr class="even">
+<td>A re-wrap keeps the data key</td>
+<td>the data key of the old record</td>
+<td><code>redteam::C4b</code>; after a key leak use re-encryption
+(<code>redteam::C4c</code>)</td>
+</tr>
+<tr class="odd">
+<td>Custody failure</td>
+<td>the secret stored next to the decapsulation keys, or one person who
+can read both</td>
+<td><code>redteam::S20</code> shows the independent pad survives it; the
+secret and pad together do not</td>
+</tr>
+<tr class="even">
+<td>A fault shared by both twin engines</td>
+<td>a specification error, a shared reference bug or a miscompilation
+that hits both</td>
+<td>stated in the paper; independent lineage, formal verification of the
+KEM libraries where available, fuzzing</td>
+</tr>
+<tr class="odd">
+<td>Witness collusion beyond f, or coercion</td>
+<td>more than f witnesses, or the controller and the reserve chain</td>
+<td>stated in the paper; witnesses in separate organisations and
+jurisdictions</td>
+</tr>
+<tr class="even">
+<td>Size and profile leakage</td>
+<td>a passive observer sees the profile byte, wrap count and padded
+length</td>
+<td>stated in the threat model; body padding (R39) hides the exact
+length</td>
+</tr>
+<tr class="odd">
+<td>KEL rows use a fast two-component test scheme</td>
+<td>the red team KEL fixture signs with an ECDSA-based test scheme that
+declares an SLH-DSA component</td>
+<td>the logic, quorum, delay and escape rules are the real ones; the
+signature primitives are tested separately in <code>abri-sig</code></td>
+</tr>
+<tr class="even">
+<td>No human third-party audit</td>
+<td>not applicable</td>
+<td>see Section 7</td>
+</tr>
+</tbody>
+</table>
+<h2 id="6-mutation-matrix">6. Mutation matrix</h2>
+<p>Each mutant is a test-only change that removes one protection. The
+red team must win against the mutant and lose against the real build.
+Mutants exist only under the <code>mutants</code> feature of
+<code>abri-core</code>, which does not compile in release
+(<code>compile_error!</code> unless debug assertions are on), and
+nothing in the default build can reach them.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Mutant</th>
+<th>Protection removed</th>
+<th>Row the attacker wins</th>
+<th>Real build</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>R1</td>
+<td>the pad (<code>D = mu</code>)</td>
+<td><code>redteam::S06</code>, <code>redteam::S19</code>,
+<code>redteam::S20</code></td>
+<td>all survive</td>
+</tr>
+<tr class="even">
+<td>R3</td>
+<td>the first-contact gate (engine and policy)</td>
+<td><code>redteam::F06</code></td>
+<td>survives</td>
+</tr>
+<tr class="odd">
+<td>R11</td>
+<td>recipient_id bound into the wrap</td>
+<td><code>redteam::T03</code>, <code>redteam::T10</code></td>
+<td>survive</td>
+</tr>
+<tr class="even">
+<td>R12</td>
+<td>wrap_count and recipient set authenticated</td>
+<td><code>redteam::T03</code>, <code>redteam::T09</code></td>
+<td>survive</td>
+</tr>
+<tr class="odd">
+<td>R22</td>
+<td>MAX_EPOCH_BEHIND</td>
+<td><code>redteam::F10</code></td>
+<td>survives</td>
+</tr>
+<tr class="even">
+<td>R28</td>
+<td>pending reserve escape freezes the key</td>
+<td><code>redteam::K04</code></td>
+<td>survives</td>
+</tr>
+</tbody>
+</table>
+<p>The test is
+<code>crates/abri-cli/src/redteam/mutants.rs::mutation_matrix</code>.
+Run it with
+<code>cargo test -p abri-cli --features mutants --offline mutation_matrix</code>.
+It asserts the real build has no unexpected row, that the targeted row
+is won under each mutant, and that no fixture errors.</p>
+<h2 id="7-assessments">7. Assessments</h2>
+<p>Assessed by several different large-parameter open AI models, run
+outside the development process, each attacking the release under
+worst-case assumptions (simulated classical, quantum and AI-assisted
+attacks, compromised authority key, stolen secrets, hostile peers and
+operators); every finding triaged and incorporated.</p>
+<p>This is not a human third-party audit. None has been done yet. The
+assessments are evidence that a set of automated adversaries did not
+find a break after the findings below were fixed; they are not a
+substitute for a human audit and a fuzzing campaign on the release
+commit.</p>
+<h3 id="traceability-finding-disposition-where">Traceability: finding,
+disposition, where</h3>
+<p>The full finding list is in <a
+href="TRACEABILITY.md">TRACEABILITY.md</a>. The rows below are the
+findings that an executed attack here covers.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Finding</th>
+<th>Disposition</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A-01 migration mode skipped the floor, the secret-strand rule and
+the first-contact restriction</td>
+<td>fixed: <code>open_for_migration</code> keeps the floor</td>
+<td><code>crates/abri/tests/regression_ext.rs::migration_mode_keeps_the_floor</code>,
+<code>redteam::F07</code></td>
+</tr>
+<tr class="even">
+<td>A-02 no record replay store; a captured envelope opened every
+time</td>
+<td>fixed: record identifier store, one open per identifier</td>
+<td><code>redteam::F01</code></td>
+</tr>
+<tr class="odd">
+<td>A-03 seal time skew and horizon enforced only as a flag</td>
+<td>fixed: horizon is an error at open</td>
+<td><code>crates/abri/tests/regression_ext.rs::the_secrecy_horizon_is_enforced_at_open</code>,
+<code>redteam::F08</code></td>
+</tr>
+<tr class="even">
+<td>W1 replay of a payment record</td>
+<td>fixed (A-02); payment-otp is single use</td>
+<td><code>redteam::F01</code></td>
+</tr>
+<tr class="odd">
+<td>W2 migration bypass</td>
+<td>fixed (A-01)</td>
+<td><code>redteam::F07</code></td>
+</tr>
+<tr class="even">
+<td>W3 secret plus every strand</td>
+<td>accepted limit (Corollary 1); custody guidance and an independent
+pad</td>
+<td><code>redteam::S07</code>, <code>redteam::S14</code>,
+<code>redteam::S20</code></td>
+</tr>
+<tr class="odd">
+<td>W4 a fault shared by both engines</td>
+<td>accepted limit; stated in the paper</td>
+<td>Section 5</td>
+</tr>
+<tr class="even">
+<td>W5 witness collusion beyond f</td>
+<td>accepted limit; stated in the paper</td>
+<td>Section 5</td>
+</tr>
+<tr class="odd">
+<td>Compact with every strand broken and no secret</td>
+<td>documented: Compact without the secret strand is first-contact
+only</td>
+<td><code>redteam::S16</code>, <code>redteam::S18</code></td>
+</tr>
+<tr class="even">
+<td>Worst-case check 1: refusal without the secret strand</td>
+<td>verified</td>
+<td><code>redteam::C1</code></td>
+</tr>
+<tr class="odd">
+<td>Worst-case check 2: key-half isolation</td>
+<td>verified</td>
+<td><code>redteam::C2</code></td>
+</tr>
+<tr class="even">
+<td>Worst-case check 3: epoch erasure</td>
+<td>verified</td>
+<td><code>redteam::C3</code></td>
+</tr>
+<tr class="odd">
+<td>Worst-case check 4: re-wrap independence</td>
+<td>verified; the data-key limit documented</td>
+<td><code>redteam::C4</code>, <code>redteam::C4b</code>,
+<code>redteam::C4c</code></td>
+</tr>
+<tr class="even">
+<td>Worst-case check 5: cascade independence</td>
+<td>verified</td>
+<td><code>redteam::C5</code></td>
+</tr>
+<tr class="odd">
+<td>Worst-case check 6: commitment split</td>
+<td>verified</td>
+<td><code>redteam::C6</code></td>
+</tr>
+<tr class="even">
+<td>Worst-case check 7: hold safety</td>
+<td>verified</td>
+<td><code>redteam::C7</code></td>
+</tr>
+<tr class="odd">
+<td>Worst-case check 8: first-contact gate is an error</td>
+<td>verified</td>
+<td><code>redteam::C8</code></td>
+</tr>
+<tr class="even">
+<td>Recipient identifier not bound to its keys (report 1 item 10)</td>
+<td>fixed: bound four ways</td>
+<td><code>redteam::T10</code>,
+<code>crates/abri-envelope/src/tests.rs::a_wrap_is_bound_to_the_keys_of_the_recipient_it_names</code></td>
+</tr>
+<tr class="odd">
+<td>Wrap count and frame length not authenticated (report 1 item
+11)</td>
+<td>fixed</td>
+<td><code>redteam::T09</code></td>
+</tr>
+<tr class="even">
+<td>Locator search work (report 3 E1)</td>
+<td>fixed: search scoped per mailbox</td>
+<td><code>redteam::F04</code></td>
+</tr>
+<tr class="odd">
+<td>Advisory and delegation attacks (reports 1 and 3, items H1 to H5,
+H8)</td>
+<td>fixed in <code>abri-kel</code>; model checked</td>
+<td><code>redteam::K01</code>, <code>redteam::K02</code>,
+<code>redteam::K03</code>, <code>redteam::K05</code></td>
+</tr>
+<tr class="even">
+<td>Pending reserve escape (report 3 H4)</td>
+<td>fixed; mutant R28 shows the test bites</td>
+<td><code>redteam::K04</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="8-tla-configurations">8. TLA+ configurations</h2>
+<p>TLC was run on every config on the final tree. A "no error" result
+means the whole bounded state space was explored. A "violation
+(expected)" result is the point of the config: it reverts one fix, or
+checks that a property is not vacuous, and TLC must find the defect.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Config</th>
+<th>Checks</th>
+<th>TLC result</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>docs/formal/Kel.cfg</code></td>
+<td>reserve escape, witness rotation, delay, thief heads, with the fixes
+on</td>
+<td>no error, 1,552,258 distinct states</td>
+</tr>
+<tr class="even">
+<td><code>docs/formal/KelAdv.cfg</code></td>
+<td>advisory heads and issuers: thief issuers cancelled by an escape,
+heads voided</td>
+<td>no error, 49,783,351 distinct states</td>
+</tr>
+<tr class="odd">
+<td><code>docs/formal/KelFA1.cfg</code></td>
+<td>advisory heads with the head fix reverted</td>
+<td>violation (expected): NoThiefHeadAfterEscape</td>
+</tr>
+<tr class="even">
+<td><code>docs/formal/KelFA3.cfg</code></td>
+<td>advisory issuers with the issuer fix reverted</td>
+<td>violation (expected): EscapeInTimeCancelsIssuer</td>
+</tr>
+<tr class="odd">
+<td><code>docs/formal/KelRB01.cfg</code></td>
+<td>witness rotation with the rotation fix reverted</td>
+<td>violation (expected): ReserveKeepsItsWitnesses</td>
+</tr>
+<tr class="even">
+<td><code>docs/formal/KelRB06.cfg</code></td>
+<td>witness liveness with the guard fix reverted</td>
+<td>violation (expected): WitnessLiveness</td>
+</tr>
+<tr class="odd">
+<td><code>docs/formal/Policy.cfg</code></td>
+<td>policy is forward only, holds keep acceptance, automation never
+refuses</td>
+<td>no error, 159,969 distinct states</td>
+</tr>
+<tr class="even">
+<td><code>docs/formal/PolicyFlags.cfg</code></td>
+<td>non-vacuity: a Hold step must be able to change a flag</td>
+<td>violation (expected): HoldStepsNeverChangeFlags</td>
+</tr>
+</tbody>
+</table>
+<p>Run one with
+<code>java -cp tla2tools.jar tlc2.TLC -config docs/formal/Kel.cfg docs/formal/Kel.tla</code>
+(the Policy configs use <code>Policy.tla</code>). KelAdv.cfg takes about
+11 minutes on two cores.</p>
+</main>
+<footer>Abri by Aarish Bhesania. Apache-2.0. <a href="https://github.com/bhesaniaaarish/abri">Source on GitHub</a> · <a href="https://crates.io/crates/abri">crates.io</a> · <a href="https://docs.rs/abri">docs.rs</a></footer>
+</body>
+</html>
