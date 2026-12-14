@@ -51,6 +51,7 @@ pub mod epoch;
 pub mod error;
 pub mod fields;
 pub mod fsio;
+pub mod guarantee;
 pub mod honey;
 pub mod identity;
 pub mod keystore;
@@ -88,6 +89,7 @@ pub use epoch::{
 };
 pub use error::{Error, Result};
 pub use fields::{padded_len, BlindIndex, BlindIndexKey, FieldPadding, FieldRef, Normalizer};
+pub use guarantee::Guarantee;
 pub use honey::{detection_probability, HoneyAlert, HoneyLedger};
 pub use identity::{
     Identity, PeerBundle, RelationshipInfo, BUNDLE_CONTEXT, DEFAULT_BUNDLE_VALIDITY_SECS,

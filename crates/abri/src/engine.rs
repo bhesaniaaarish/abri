@@ -95,6 +95,7 @@ use crate::anchor::{AnchorUse, DelegateScope, Succession, TrustAnchor};
 use crate::authority::{AuthorityKey, AuthorityPublic};
 use crate::epoch::max_behind;
 use crate::error::{Error, Result};
+use crate::guarantee::Guarantee;
 use crate::identity::{unix_now, Identity, PeerBundle, MAX_RELATIONSHIPS};
 use crate::preset::{default_policy, preset_policy, Preset, LOCAL_POLICY_VALIDITY_SECS};
 use crate::select::{authority_engine, kem_engine, operational_engine};
@@ -178,7 +179,7 @@ pub(crate) fn derived_profile(
     algs: &[AlgId],
     first_contact: bool,
 ) -> Option<Profile> {
-    let has_secret = !first_contact && algs.contains(&AlgId::SecretStrand);
+    let has_secret = crate::guarantee::wrap_has_secret(algs, first_contact);
     Profile::ALL.into_iter().rev().find(|p| {
         let spec = policy.profile(*p);
         if spec.require_secret && !has_secret {
@@ -446,6 +447,13 @@ pub struct Opened {
 }
 
 impl Opened {
+    /// The guarantee this record actually met, derived from what authenticated it: the wrap's
+    /// strands and first-contact flag, as read on open. It agrees with the answer that
+    /// [`Engine::seal_detailed`] gave the sender for the same record.
+    pub fn guarantee(&self) -> Guarantee {
+        Guarantee::derive(&self.algs, self.first_contact)
+    }
+
     /// True when the header claims more than the strands meet under the receiver's policy:
     /// [`Opened::profile`] is `None` or below [`Opened::claimed_profile`]. The receiver
     /// may be behind the sender on an advisory, or the sender may overstate its profile; either
@@ -567,6 +575,28 @@ struct Planned<'a> {
     secret: Option<(KeyPair, u64, KeyPair)>,
     /// The independent pad secret of the recipient, with its pad epoch.
     pad: Option<(KeyPair, u64)>,
+}
+
+impl Planned<'_> {
+    /// The guarantee of this recipient's wrap, from the strands and the first-contact flag that
+    /// the envelope weaves for it: the key encapsulation strands, plus the secret strand and
+    /// no first-contact flag exactly when the recipient has a relationship secret.
+    fn guarantee(&self) -> Guarantee {
+        let first_contact = self.secret.is_none();
+        let mut woven = self.algs.clone();
+        if !first_contact {
+            woven.push(AlgId::SecretStrand);
+        }
+        Guarantee::derive(&woven, first_contact)
+    }
+}
+
+/// The weakest guarantee over the wraps of a record.
+fn weakest_guarantee(planned: &[Planned<'_>]) -> Guarantee {
+    planned
+        .iter()
+        .map(Planned::guarantee)
+        .fold(Guarantee::SecretStrand, Guarantee::weakest)
 }
 
 /// The checks of an open or re-wrap that need no key, and their results.
@@ -1497,6 +1527,26 @@ impl Engine {
     /// unavailable, or when a strand fails. With a trust anchor, also [`Error::Anchor`] when the
     /// anchor is stale or a bundle is not certified as a recipient bundle.
     pub fn seal(&self, intent: &str, peers: &[PeerBundle], data: &[u8]) -> Result<Vec<u8>> {
+        self.seal_detailed(intent, peers, data)
+            .map(|(envelope, _)| envelope)
+    }
+
+    /// Like [`Engine::seal`], and also reports the [`Guarantee`] of the record: whether every
+    /// wrap carries a relationship secret ([`Guarantee::SecretStrand`]) or at least one rests on
+    /// the public-key strands alone ([`Guarantee::PublicKeyOnly`]). The answer is computed from
+    /// the strands and first-contact flag that the engine weaves for each recipient, not by
+    /// reading the finished envelope, and a record sealed to several recipients reports its
+    /// weakest wrap.
+    ///
+    /// # Errors
+    ///
+    /// See [`Engine::seal`].
+    pub fn seal_detailed(
+        &self,
+        intent: &str,
+        peers: &[PeerBundle],
+        data: &[u8],
+    ) -> Result<(Vec<u8>, Guarantee)> {
         self.seal_inner(intent, None, peers, data, &[])
     }
 
@@ -1514,6 +1564,7 @@ impl Engine {
         aad: &[u8],
     ) -> Result<Vec<u8>> {
         self.seal_inner(intent, None, peers, data, aad)
+            .map(|(envelope, _)| envelope)
     }
 
     /// Like [`Engine::seal`], and adds the sender's operational composite signature over the
@@ -1535,6 +1586,7 @@ impl Engine {
         data: &[u8],
     ) -> Result<Vec<u8>> {
         self.seal_inner(intent, Some(Sender::Operational(sender)), peers, data, &[])
+            .map(|(envelope, _)| envelope)
     }
 
     /// Like [`Engine::seal_signed`], with an authority-composite content signature (ML-DSA,
@@ -1552,6 +1604,7 @@ impl Engine {
         data: &[u8],
     ) -> Result<Vec<u8>> {
         self.seal_inner(intent, Some(Sender::Authority(sender)), peers, data, &[])
+            .map(|(envelope, _)| envelope)
     }
 
     /// Like [`Engine::seal_authority_signed`], with authenticated data as in
@@ -1569,6 +1622,7 @@ impl Engine {
         aad: &[u8],
     ) -> Result<Vec<u8>> {
         self.seal_inner(intent, Some(Sender::Authority(sender)), peers, data, aad)
+            .map(|(envelope, _)| envelope)
     }
 
     /// Like [`Engine::seal_signed`], with authenticated data as in [`Engine::seal_with`].
@@ -1585,6 +1639,57 @@ impl Engine {
         aad: &[u8],
     ) -> Result<Vec<u8>> {
         self.seal_inner(intent, Some(Sender::Operational(sender)), peers, data, aad)
+            .map(|(envelope, _)| envelope)
+    }
+
+    /// Like [`Engine::seal_with`], and also reports the [`Guarantee`] as for
+    /// [`Engine::seal_detailed`].
+    ///
+    /// # Errors
+    ///
+    /// See [`Engine::seal`].
+    pub fn seal_with_detailed(
+        &self,
+        intent: &str,
+        peers: &[PeerBundle],
+        data: &[u8],
+        aad: &[u8],
+    ) -> Result<(Vec<u8>, Guarantee)> {
+        self.seal_inner(intent, None, peers, data, aad)
+    }
+
+    /// Like [`Engine::seal_signed_with`], and also reports the [`Guarantee`] as for
+    /// [`Engine::seal_detailed`].
+    ///
+    /// # Errors
+    ///
+    /// See [`Engine::seal_signed`].
+    pub fn seal_signed_with_detailed(
+        &self,
+        intent: &str,
+        sender: &Identity,
+        peers: &[PeerBundle],
+        data: &[u8],
+        aad: &[u8],
+    ) -> Result<(Vec<u8>, Guarantee)> {
+        self.seal_inner(intent, Some(Sender::Operational(sender)), peers, data, aad)
+    }
+
+    /// Like [`Engine::seal_authority_signed_with`], and also reports the [`Guarantee`] as for
+    /// [`Engine::seal_detailed`].
+    ///
+    /// # Errors
+    ///
+    /// See [`Engine::seal_authority_signed`].
+    pub fn seal_authority_signed_with_detailed(
+        &self,
+        intent: &str,
+        sender: &AuthorityKey,
+        peers: &[PeerBundle],
+        data: &[u8],
+        aad: &[u8],
+    ) -> Result<(Vec<u8>, Guarantee)> {
+        self.seal_inner(intent, Some(Sender::Authority(sender)), peers, data, aad)
     }
 
     fn seal_inner(
@@ -1594,7 +1699,7 @@ impl Engine {
         peers: &[PeerBundle],
         data: &[u8],
         aad: &[u8],
-    ) -> Result<Vec<u8>> {
+    ) -> Result<(Vec<u8>, Guarantee)> {
         let now = self.now()?;
         let limit = self.max_envelope_len();
         // Fail early on payloads that cannot fit; the exact check follows the packing.
@@ -1615,6 +1720,7 @@ impl Engine {
         }
         let anchor = self.anchor_read();
         let planned = Self::plan_peers(&policy, anchor.as_ref(), intent, now, peers)?;
+        let guarantee = weakest_guarantee(&planned);
         // The header states the profile that every wrap meets: the lowest planned profile (each
         // receiver derives its own wrap's profile from the strands, and that is never lower).
         let header_profile = planned
@@ -1650,7 +1756,7 @@ impl Engine {
         if envelope.len() > limit {
             return Err(Error::TooLarge);
         }
-        Ok(envelope)
+        Ok((envelope, guarantee))
     }
 
     /// Opens an envelope with `identity`, with no extra authenticated data, provided it matches

@@ -61,7 +61,7 @@ Receivers always name the intents they accept; first contact (no relationship se
 Rust, with the `abri` facade crate:
 
 ```rust
-use abri::{Engine, Expect, Identity, Profile, SecretStrand};
+use abri::{Engine, Expect, Guarantee, Identity, Profile, SecretStrand};
 
 fn main() -> abri::Result<()> {
     let engine = Engine::new(); // default policy and intents
@@ -74,7 +74,10 @@ fn main() -> abri::Result<()> {
     let to_bank = bank.export_public()?.with_secret(secret.clone());
 
     // Seal by intent: the policy picks the strands, profile and floors.
-    let sealed = engine.seal("default", &[to_bank], b"payment instruction")?;
+    // `seal_detailed` also says what protects the record: SecretStrand here, PublicKeyOnly for a
+    // wrap without a relationship secret (first contact).
+    let (sealed, guarantee) = engine.seal_detailed("default", &[to_bank], b"payment instruction")?;
+    assert_eq!(guarantee, Guarantee::SecretStrand);
 
     // The receiver states what it expects and learns what authenticated the data.
     let opened = engine.open(&bank, &sealed, &Expect::intent("default"))?;
@@ -82,6 +85,7 @@ fn main() -> abri::Result<()> {
     assert_eq!(opened.relationship, Some(secret.relationship()));
     assert_eq!(opened.peer.as_deref(), Some("payment-switch"));
     assert!(!opened.first_contact);
+    assert_eq!(opened.guarantee(), Guarantee::SecretStrand);
     Ok(())
 }
 ```

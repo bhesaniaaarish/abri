@@ -1929,3 +1929,116 @@ fn rewrap_refuses_a_streamed_envelope_with_the_reason() {
         assert!(err.contains("cannot be re-wrapped"), "{err}");
     }
 }
+
+/// The warning that a record carries no relationship secret goes to standard error; the success
+/// line on standard output is the same with and without it.
+const NO_SECRET_WARNING: &str = "warning: this record carries no relationship secret";
+
+#[test]
+fn seal_without_a_secret_warns_on_stderr_and_keeps_the_success_line() {
+    let t = Tmp::new("warn-no-secret");
+    keygen(&t, "compact", "bob");
+    std::fs::write(t.p("data"), b"hello").unwrap();
+    let o = run(
+        &[
+            "seal",
+            "--to",
+            &t.p("bob.pub"),
+            "--intent",
+            "compact",
+            "--in",
+            &t.p("data"),
+            "--out",
+            &t.p("bob.env"),
+        ],
+        None,
+    );
+    assert!(o.status.success());
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(stdout.starts_with("sealed 5 bytes into "));
+    assert!(stdout.contains("(intent compact, 1 recipient(s))"));
+    assert!(!stdout.contains("warning"), "stdout: {stdout}");
+    assert!(stderr.contains(NO_SECRET_WARNING), "stderr: {stderr}");
+    assert!(stderr.contains("abri secret new"), "stderr: {stderr}");
+}
+
+#[test]
+fn seal_without_a_secret_to_stdout_keeps_the_envelope_clean() {
+    let t = Tmp::new("warn-stdout");
+    keygen(&t, "compact", "bob");
+    let o = run(
+        &[
+            "seal",
+            "--to",
+            &t.p("bob.pub"),
+            "--intent",
+            "compact",
+            "--in",
+            "-",
+            "--out",
+            "-",
+        ],
+        Some(b"hello"),
+    );
+    assert!(o.status.success());
+    assert!(!o.stdout.windows(7).any(|w| w == b"warning"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains(NO_SECRET_WARNING));
+}
+
+#[test]
+fn a_streamed_seal_without_a_secret_warns_too() {
+    let t = Tmp::new("warn-stream");
+    keygen(&t, "compact", "bob");
+    std::fs::write(t.p("data"), vec![7u8; 5000]).unwrap();
+    let o = run(
+        &[
+            "seal",
+            "--to",
+            &t.p("bob.pub"),
+            "--intent",
+            "compact",
+            "--in",
+            &t.p("data"),
+            "--out",
+            &t.p("bob.env"),
+            "--stream",
+        ],
+        None,
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("as a stream of"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains(NO_SECRET_WARNING));
+}
+
+#[test]
+fn seal_with_a_secret_prints_no_warning() {
+    let t = Tmp::new("warn-secret");
+    std::fs::write(t.p("data"), b"hello").unwrap();
+    for profile in ["compact", "default"] {
+        let name = format!("bob-{profile}");
+        keygen(&t, profile, &name);
+        let att = provision(&t, &name, &format!("{name}.secret"));
+        let o = run(
+            &[
+                "seal",
+                "--to",
+                &att,
+                "--intent",
+                profile,
+                "--in",
+                &t.p("data"),
+                "--out",
+                &t.p(&format!("{name}.env")),
+            ],
+            None,
+        );
+        assert!(o.status.success());
+        assert!(String::from_utf8_lossy(&o.stdout).starts_with("sealed 5 bytes into "));
+        assert!(
+            o.stderr.is_empty(),
+            "{profile}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+}

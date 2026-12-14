@@ -612,6 +612,7 @@ pub fn seal(mut p: Parsed) -> CliResult {
                 if signer.is_some() || authority.is_some() { ", signed" } else { "" }
             ),
         );
+        warn_public_key_only(sealed.guarantee);
         return Ok(());
     }
     let data = Zeroizing::new(read_input_limited(&input, max as u64).map_err(|e| match e {
@@ -620,12 +621,12 @@ pub fn seal(mut p: Parsed) -> CliResult {
         ),
         other => other,
     })?);
-    let env = match (&signer, &authority) {
-        (Some(s), _) => engine.seal_signed_with(&intent, s, &peers, &data, aad.as_bytes()),
+    let (env, guarantee) = match (&signer, &authority) {
+        (Some(s), _) => engine.seal_signed_with_detailed(&intent, s, &peers, &data, aad.as_bytes()),
         (None, Some(k)) => {
-            engine.seal_authority_signed_with(&intent, k, &peers, &data, aad.as_bytes())
+            engine.seal_authority_signed_with_detailed(&intent, k, &peers, &data, aad.as_bytes())
         }
-        (None, None) => engine.seal_with(&intent, &peers, &data, aad.as_bytes()),
+        (None, None) => engine.seal_with_detailed(&intent, &peers, &data, aad.as_bytes()),
     }
     .map_err(|e| from_seal("seal", e))?;
     write_output(&out, &env, false)?;
@@ -645,7 +646,20 @@ pub fn seal(mut p: Parsed) -> CliResult {
             }
         ),
     );
+    warn_public_key_only(guarantee);
     Ok(())
+}
+
+/// Warns on standard error when a sealed record carries no relationship secret. The success line
+/// on standard output is not touched: scripts parse it.
+fn warn_public_key_only(guarantee: abri::Guarantee) {
+    if guarantee == abri::Guarantee::PublicKeyOnly {
+        warnln!(
+            "warning: this record carries no relationship secret: it is protected by the \
+             public-key strands alone. Provision a secret strand (abri secret new) to survive \
+             the collapse of every public-key family."
+        );
+    }
 }
 
 /// Builds the expectation of `open` and `rewrap`: `--intent` (at least one), optional

@@ -21,6 +21,11 @@ macro_rules! outp {
     ($($arg:tt)*) => { $crate::util::out_text(format_args!($($arg)*)) };
 }
 
+/// Prints a line to standard error; a closed standard error is ignored.
+macro_rules! warnln {
+    ($($arg:tt)*) => { $crate::util::warn_text(format_args!("{}\n", format_args!($($arg)*))) };
+}
+
 mod args;
 mod bench;
 mod cmd;

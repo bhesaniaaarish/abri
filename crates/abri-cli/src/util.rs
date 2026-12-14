@@ -29,6 +29,13 @@ pub fn out_text(args: std::fmt::Arguments<'_>) {
     }
 }
 
+/// Writes formatted text to standard error. A warning is advice, never the result of a command,
+/// so a closed or failing standard error is ignored: it neither panics nor changes the exit code.
+pub fn warn_text(args: std::fmt::Arguments<'_>) {
+    let mut err = std::io::stderr().lock();
+    let _ = err.write_fmt(args);
+}
+
 fn io_err(path: &str, e: &std::io::Error) -> CliError {
     CliError::Io(format!("{path}: {}", e.kind()))
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-0.1.0 (14 December 2026)
+## 0.1.0 (14 December 2026)
 
 Initial research release.
 
@@ -17,6 +17,7 @@ Initial research release.
 - Relationship hardening: installed relationships are bound to a peer label and never replaced silently (explicit replacement with the installed check value); wraps carry an unlinkable per-wrap locator instead of the relationship identifier and epoch (record format version 3); the opened profile is derived from the strands; engines are selected per implementation identity (ML-KEM and ML-DSA twins fall back to a single permitted engine); the C API reports the opened context; blind index keys come from an epoch-independent storage secret.
 - Engine policy lifecycle: engines built with `Engine::new`, `Engine::try_new` and `Engine::with_preset` renew their locally managed policy themselves (10 years of validity); `Engine::renew_default_policy`, `Engine::with_policy_validity`, `Engine::policy_valid_until`, `abri_engine_renew` and `abri_engine_new_with_validity` cover policies managed by hand, and the stale-policy error names the remedy.
 - One envelope size limit (64 MiB by default) for seal, open and re-wrap, configurable on the engine, on the command line (`--max-envelope-mib`) and in C (`abri_engine_set_max_envelope`); too-large data is refused with `Error::TooLarge` and a message that names the limit.
+- Guarantee reporting: `Guarantee` (`SecretStrand` or `PublicKeyOnly`), `Engine::seal_detailed` and the `seal_with_detailed`, `seal_signed_with_detailed` and `seal_authority_signed_with_detailed` variants, `StreamSealed::guarantee` and `Opened::guarantee()`; `abri seal` warns on standard error when a record carries no relationship secret. Additive: no wire-format change, and the existing calls keep their signatures. `ascon-aead` key-schedule non-zeroization is recorded as an accepted risk in SECURITY.md.
 - C ABI: stream sessions with caller-supplied replay stores, protected identity bytes, engine options, `ABRI_ERR_LENGTH` for oversized envelopes and `ABRI_ERR_FORMAT` for malformed bundles.
 - `Engine::seal_record_fields` and `Engine::open_record_fields` seal all columns of a row in one envelope; `examples/persistent_replay_store.rs` shows a durable replay store; `examples/trust_anchor.rs` writes a key event log for the command line trust anchor flow.
 - Hardening: identity files are written with mode 0600 through an atomic rename and refuse an empty pass phrase; a stored password row may not cost more than twice the store's own Argon2id parameters; the command line reports a closed output pipe with exit code 3 instead of panicking.

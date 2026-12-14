@@ -50,12 +50,13 @@ use abri_envelope::{
 use abri_policy::PolicyError;
 
 use super::{
-    decaps, encaps, full_aad, profile_from_code, recipients, strand_keys, Engine, EnvelopeInfo,
-    Expect, Opened, ReplayGuard, Sender, SignerKind, View, ENVELOPE_VERSION,
+    decaps, encaps, full_aad, profile_from_code, recipients, strand_keys, weakest_guarantee,
+    Engine, EnvelopeInfo, Expect, Opened, ReplayGuard, Sender, SignerKind, View, ENVELOPE_VERSION,
     STREAM_ENVELOPE_VERSION,
 };
 use crate::authority::AuthorityKey;
 use crate::error::{Error, Result};
+use crate::guarantee::Guarantee;
 use crate::identity::Identity;
 use crate::sink::{FileSink, OpenSink};
 use abri_policy::AuthMode;
@@ -113,6 +114,9 @@ pub struct StreamSealed {
     pub chunks: u64,
     /// The digest that the content signature covers.
     pub content_digest: [u8; 64],
+    /// What protects the stream: [`Guarantee::PublicKeyOnly`] when any recipient's wrap carries
+    /// no relationship secret, as for [`Engine::seal_detailed`].
+    pub guarantee: Guarantee,
 }
 
 /// The result of a successful streamed open: what authenticated the data and its length. The
@@ -320,6 +324,7 @@ impl Engine {
         }
         let anchor = self.anchor_read();
         let planned = Self::plan_peers(&policy, anchor.as_ref(), intent, now, peers)?;
+        let guarantee = weakest_guarantee(&planned);
         let header_profile = planned
             .iter()
             .map(|p| p.profile)
@@ -372,6 +377,7 @@ impl Engine {
             written: outcome.written + 1,
             chunks: outcome.chunks,
             content_digest: outcome.content_digest,
+            guarantee,
         })
     }
 
