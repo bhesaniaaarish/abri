@@ -24,7 +24,7 @@ workspace = true
 
 # Versions are pinned exactly.
 [dependencies]
-abri-core = { path = "../abri-core", version = "0.1.2" }
-abri-sig = { path = "../abri-sig", version = "0.1.2" }
+abri-core = { path = "../abri-core", version = "0.1.3" }
+abri-sig = { path = "../abri-sig", version = "0.1.3" }
 thiserror = { version = "=2.0.21" }
 zeroize = { version = "=1.9.2", features = ["derive"] }

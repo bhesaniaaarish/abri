@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (14 December 2026)
+
+Documentation only; no code change.
+
+- README links are absolute, so they open from crates.io, docs.rs and lib.rs. The white paper, attacks-tested and use-case links open the web pages on the Abri site.
+
 ## 0.1.2 (14 December 2026)
 
 Follow-up to the second pass of the external review. Wire format and key derivations unchanged.

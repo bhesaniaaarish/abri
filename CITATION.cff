@@ -8,7 +8,7 @@ type: software
 authors:
   - family-names: Bhesania
     given-names: Aarish
-version: 0.1.2
+version: 0.1.3
 date-released: 2026-12-14
 license: Apache-2.0
 repository-code: "https://github.com/bhesaniaaarish/abri"

@@ -20,7 +20,7 @@ workspace = true
 
 # Versions are pinned exactly. sha2, sha3 and p384 share digest 0.11 with abri-core.
 [dependencies]
-abri-core = { path = "../abri-core", version = "0.1.2" }
+abri-core = { path = "../abri-core", version = "0.1.3" }
 ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc", "zeroize"] }
 libcrux-ml-dsa = { version = "=0.0.13", default-features = false, features = ["mldsa65", "mldsa87"] }
 p384 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "arithmetic"] }
