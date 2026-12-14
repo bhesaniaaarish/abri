@@ -1804,6 +1804,7 @@ fn a_stream_that_does_not_verify_puts_nothing_on_standard_output() {
     assert!(err.contains("nothing was written"), "{err}");
 }
 
+#[cfg(unix)]
 fn names_in(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
