@@ -37,9 +37,12 @@ fn static_library() -> Option<PathBuf> {
     } else {
         profile_dir.join("libabri_ffi.a")
     };
-    // Always run cargo build: it is quick when the library is current and it replaces a
-    // stale library left by an earlier build of an older API.
-    {
+    // `cargo test` already builds this crate as a dependency of this test binary, and
+    // Cargo.toml declares the staticlib crate type, so the library is normally present.
+    // Use it as-is: a nested cargo invocation would contend for the target directory that
+    // the outer `cargo test` uses, and in the network-isolated CI job it has no network to
+    // recover from. Build only when the library is genuinely missing.
+    if !lib.exists() {
         let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
         cargo
             .args([
