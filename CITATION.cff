@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+cff-version: 1.2.0
+message: "If you use or discuss Abri, please cite it as below."
+title: "Abri: encryption that survives quantum and AI attacks"
+abstract: "Abri is an open-source Rust workspace for break-survivable encryption and signatures. Each key is woven from several independent key-establishment algorithms (ML-KEM, FrodoKEM, HQC and P-384) and a pairwise secret, data is encrypted with AES-256-GCM inside ChaCha20-Poly1305, and signatures are composite ML-DSA plus ECDSA P-384 with pre-committed recovery keys."
+type: software
+authors:
+  - family-names: Bhesania
+    given-names: Aarish
+version: 0.1.1
+date-released: 2026-12-14
+license: Apache-2.0
+repository-code: "https://github.com/bhesaniaaarish/abri"
+url: "https://bhesaniaaarish.github.io/abri/"
+keywords:
+  - cryptography
+  - post-quantum cryptography
+  - hybrid encryption
+  - ML-KEM
+  - ML-DSA
+  - Rust

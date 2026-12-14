@@ -1,0 +1,8 @@
+{
+  "title": "Abri: encryption that survives quantum and AI attacks",
+  "description": "Open-source Rust workspace for break-survivable encryption and signatures. Keys are woven from ML-KEM, FrodoKEM, HQC and P-384 with a pairwise secret; data is encrypted with AES-256-GCM inside ChaCha20-Poly1305; signatures are composite ML-DSA plus ECDSA P-384. Research release, not yet independently audited.",
+  "upload_type": "software",
+  "creators": [{"name": "Bhesania, Aarish"}],
+  "license": "Apache-2.0",
+  "keywords": ["cryptography", "post-quantum cryptography", "hybrid encryption", "ML-KEM", "ML-DSA", "Rust"]
+}
