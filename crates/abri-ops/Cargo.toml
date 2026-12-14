@@ -20,10 +20,10 @@ workspace = true
 
 # Versions are pinned exactly. Everything else is inherited from the sibling crates.
 [dependencies]
-abri-core = { path = "../abri-core", version = "0.1.1" }
-abri-envelope = { path = "../abri-envelope", version = "0.1.1" }
-abri-sig = { path = "../abri-sig", version = "0.1.1" }
+abri-core = { path = "../abri-core", version = "0.1.2" }
+abri-envelope = { path = "../abri-envelope", version = "0.1.2" }
+abri-sig = { path = "../abri-sig", version = "0.1.2" }
 thiserror = { version = "=2.0.21" }
 
 [dev-dependencies]
-abri-strands = { path = "../abri-strands", version = "0.1.1", features = ["testing"] }
+abri-strands = { path = "../abri-strands", version = "0.1.2", features = ["testing"] }

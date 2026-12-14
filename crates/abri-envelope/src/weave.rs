@@ -109,16 +109,27 @@ where
     let f = &f;
     let mut slots: Vec<Option<T>> = (0..n).map(|_| None).collect();
     std::thread::scope(|sc| {
-        let handles: Vec<_> = (0..workers)
-            .map(|w| {
-                sc.spawn(move || {
-                    (w..n)
-                        .step_by(workers)
-                        .map(|i| (i, f(i)))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
+        let stride = move |w: usize| {
+            (w..n)
+                .step_by(workers)
+                .map(|i| (i, f(i)))
+                .collect::<Vec<_>>()
+        };
+        // A worker the operating system refuses to start runs on this thread instead, so a
+        // thread-creation failure never panics and never changes the results.
+        let mut inline = Vec::new();
+        let mut handles = Vec::with_capacity(workers);
+        for w in 0..workers {
+            match std::thread::Builder::new().spawn_scoped(sc, move || stride(w)) {
+                Ok(h) => handles.push(h),
+                Err(_) => inline.push(w),
+            }
+        }
+        for w in inline {
+            for (i, t) in stride(w) {
+                slots[i] = Some(t);
+            }
+        }
         for h in handles {
             for (i, t) in h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {
                 slots[i] = Some(t);

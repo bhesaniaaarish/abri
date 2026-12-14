@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "abri"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri-canary",
  "abri-core",
@@ -21,7 +21,7 @@ dependencies = [
 
 [[package]]
 name = "abri-canary"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri-core",
  "abri-sig",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "abri-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri",
  "abri-canary",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "abri-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cshake",
  "getrandom",
@@ -77,7 +77,7 @@ dependencies = [
 
 [[package]]
 name = "abri-envelope"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri-core",
  "aes",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "abri-ffi"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri",
  "abri-core",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "abri-kel"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri-core",
  "abri-sig",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "abri-ops"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri-core",
  "abri-envelope",
@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "abri-policy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri-core",
  "abri-strands",
@@ -132,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "abri-sig"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri-core",
  "ecdsa",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "abri-strands"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "abri-core",
  "aes",

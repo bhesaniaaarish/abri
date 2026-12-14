@@ -518,8 +518,8 @@ pub(crate) fn seal_stream_bounded<R: Read + ?Sized, W: Write + ?Sized>(
 /// Returns [`Error::Format`] for a truncated or oversized head and [`Error::Io`] for a failing
 /// input.
 ///
-/// The header, the wraps and their length prefixes together stay within [`MAX_HEAD_LEN`] plus
-/// one 4-byte prefix; the trailing signature adds at most 4 + [`MAX_SIGNATURE_LEN`] bytes.
+/// The whole head (header, wraps, signature and every length prefix) stays within
+/// [`MAX_HEAD_LEN`] bytes; each field is checked before it is read.
 pub fn read_head<R: Read + ?Sized>(input: &mut R) -> Result<Vec<u8>> {
     let mut head = Vec::new();
     let mut len4 = [0u8; 4];
@@ -539,9 +539,7 @@ pub fn read_head<R: Read + ?Sized>(input: &mut R) -> Result<Vec<u8>> {
     for _ in 0..n {
         read_exact(input, &mut len4)?;
         let wl = u32::from_be_bytes(len4) as usize;
-        if wl > MAX_HEAD_LEN - head.len().min(MAX_HEAD_LEN) {
-            return Err(Error::Format("head too long"));
-        }
+        check_head_room(head.len(), wl)?;
         head.extend_from_slice(&len4);
         read_into(input, wl, &mut head)?;
     }
@@ -550,9 +548,20 @@ pub fn read_head<R: Read + ?Sized>(input: &mut R) -> Result<Vec<u8>> {
     if sl > MAX_SIGNATURE_LEN {
         return Err(Error::Format("head signature too long"));
     }
+    check_head_room(head.len(), sl)?;
     head.extend_from_slice(&len4);
     read_into(input, sl, &mut head)?;
     Ok(head)
+}
+
+/// Refuses a field of `len` bytes, with its 4-byte length prefix, that would take a head of
+/// `current` bytes past [`MAX_HEAD_LEN`]; the check runs before anything is read or allocated.
+fn check_head_room(current: usize, len: usize) -> Result<()> {
+    if current.saturating_add(4).saturating_add(len) > MAX_HEAD_LEN {
+        Err(Error::Format("head too long"))
+    } else {
+        Ok(())
+    }
 }
 
 /// Appends exactly `len` bytes from `input` to `out`, without trusting `len` for allocation.
@@ -1055,5 +1064,19 @@ impl ParsedRecord<'_> {
                 chunks: counter + 1,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod head_room_tests {
+    use super::*;
+
+    #[test]
+    fn head_room_counts_prefixes_and_stops_at_the_limit() {
+        assert!(check_head_room(0, MAX_HEAD_LEN - 4).is_ok());
+        assert!(check_head_room(0, MAX_HEAD_LEN - 3).is_err());
+        assert!(check_head_room(MAX_HEAD_LEN - 4, 0).is_ok());
+        assert!(check_head_room(MAX_HEAD_LEN - 3, 0).is_err());
+        assert!(check_head_room(usize::MAX, 1).is_err());
     }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 (14 December 2026)
+
+Follow-up to the second pass of the external review. Wire format and key derivations unchanged.
+
+- Weave: a worker thread that the operating system refuses to start now runs on the calling thread instead of panicking; results and their order are unchanged.
+- Stream head: the 64 MiB head limit now counts every length prefix and the trailing signature, and each field is checked before it is read.
+
 ## 0.1.1 (14 December 2026)
 
 Security hardening from an external source review. The wire format, the record layout and every key derivation are unchanged; records sealed by 0.1.0 open with 0.1.1 and the reverse.
