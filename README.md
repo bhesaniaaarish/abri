@@ -1,5 +1,22 @@
 <p align="center"><img src="docs/brand/abri-lockup.png" alt="Abri: encryption that survives quantum and AI attacks" width="720"></p>
 
+<p align="center">
+  <a href="https://github.com/bhesaniaaarish/abri/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bhesaniaaarish/abri/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0e1b2a" alt="CI"></a>
+  <a href="https://github.com/bhesaniaaarish/abri/actions/workflows/assurance.yml"><img src="https://img.shields.io/github/actions/workflow/status/bhesaniaaarish/abri/assurance.yml?branch=main&style=for-the-badge&label=assurance&labelColor=0e1b2a" alt="Assurance"></a>
+  <a href="https://github.com/bhesaniaaarish/abri/releases/tag/v0.1.0"><img src="https://img.shields.io/github/v/release/bhesaniaaarish/abri?include_prereleases&style=for-the-badge&color=e3c53a&labelColor=0e1b2a" alt="Release"></a>
+  <a href="docs/ATTACKS-TESTED.md"><img src="https://img.shields.io/badge/red%20team-60%20attacks%2C%200%20unexpected-3fd08a?style=for-the-badge&labelColor=0e1b2a" alt="Red team"></a>
+  <img src="https://img.shields.io/badge/rust-1.91%2B-c22a36?style=for-the-badge&logo=rust&labelColor=0e1b2a" alt="Rust 1.91+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2ec5ee?style=for-the-badge&labelColor=0e1b2a" alt="Apache-2.0"></a>
+</p>
+
+<p align="center">
+  <a href="https://bhesaniaaarish.github.io/abri/"><b>Website</b></a> &nbsp;&middot;&nbsp;
+  <a href="docs/WHITEPAPER.md"><b>White paper</b></a> &nbsp;&middot;&nbsp;
+  <a href="docs/ATTACKS-TESTED.md"><b>Attacks tested</b></a> &nbsp;&middot;&nbsp;
+  <a href="docs/USE-CASES.md"><b>Use cases</b></a> &nbsp;&middot;&nbsp;
+  <a href="VERIFY.md"><b>Verify a release</b></a>
+</p>
+
 # Abri
 
 **Encryption that survives quantum and AI attacks.** Designed and built by [Aarish Bhesania](https://github.com/bhesaniaaarish).
@@ -152,10 +169,19 @@ Several pinned engines are pre-1.0 releases, among them `hqc-kem` 0.1.0-rc.2, a 
 
 ## Author
 
-Abri is designed, built and maintained by **Aarish Bhesania**, who works on payment and cryptography infrastructure in Mumbai, India. Reviews, questions and build work are welcome: [github.com/bhesaniaaarish](https://github.com/bhesaniaaarish) and [linkedin.com/in/aarishbhesania](https://www.linkedin.com/in/aarishbhesania).
+<table><tr>
+<td width="110" align="center"><a href="https://github.com/bhesaniaaarish"><img src="https://github.com/bhesaniaaarish.png?size=200" width="96" alt="Aarish Bhesania"></a></td>
+<td>
+
+**Aarish Bhesania**, creator of Abri. Abri is designed, built and maintained by Aarish Bhesania, who works on payment and cryptography infrastructure in Mumbai, India. Reviews, questions and build work are welcome.
+
+<a href="https://github.com/bhesaniaaarish"><img src="https://img.shields.io/badge/GitHub-bhesaniaaarish-0e1b2a?style=for-the-badge&logo=github" alt="GitHub"></a>
+<a href="https://www.linkedin.com/in/aarishbhesania"><img src="https://img.shields.io/badge/LinkedIn-aarishbhesania-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+
+</td></tr></table>
 
 ## License
 
 Apache-2.0. Copyright 2026 Aarish Bhesania. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The Abri name and logo identify Aarish Bhesania's project; Apache-2.0 Section 6 grants no right to use them as marks.
 
-<p align="center"><img src="docs/brand/abri-emblem-round.png" alt="Abri emblem" width="96"><br><sub>Abri by Aarish Bhesania</sub></p>
+<p align="center"><img src="docs/brand/abri-emblem-512.png" alt="Abri emblem" width="110"><br><b>Abri</b> by Aarish Bhesania<br><sub>Encryption that survives quantum and AI attacks</sub></p>
