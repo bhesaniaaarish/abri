@@ -11,7 +11,6 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
-publish.workspace = true
 description = "Foundation of break-survivable cryptography: canonical encoding, labels, dual-construction primitives, algorithm identities and strand traits."
 rust-version.workspace = true
 readme.workspace = true

@@ -11,7 +11,6 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
-publish.workspace = true
 description = "Plug-and-play facade of Abri: identities, record sealing, stream sessions, payment switch re-wrap, field-level sealing, blind indexes, password storage and backups."
 rust-version.workspace = true
 readme.workspace = true
@@ -28,14 +27,14 @@ workspace = true
 
 # Versions are pinned exactly in this crate.
 [dependencies]
-abri-core = { path = "../abri-core" }
-abri-strands = { path = "../abri-strands" }
-abri-sig = { path = "../abri-sig" }
-abri-envelope = { path = "../abri-envelope" }
-abri-policy = { path = "../abri-policy" }
-abri-ops = { path = "../abri-ops" }
-abri-kel = { path = "../abri-kel" }
-abri-canary = { path = "../abri-canary" }
+abri-core = { path = "../abri-core", version = "0.1.0" }
+abri-strands = { path = "../abri-strands", version = "0.1.0" }
+abri-sig = { path = "../abri-sig", version = "0.1.0" }
+abri-envelope = { path = "../abri-envelope", version = "0.1.0" }
+abri-policy = { path = "../abri-policy", version = "0.1.0" }
+abri-ops = { path = "../abri-ops", version = "0.1.0" }
+abri-kel = { path = "../abri-kel", version = "0.1.0" }
+abri-canary = { path = "../abri-canary", version = "0.1.0" }
 argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 thiserror = { version = "=2.0.21" }
 getrandom = { version = "=0.4.4" }

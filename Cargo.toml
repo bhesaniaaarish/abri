@@ -15,12 +15,11 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/bhesaniaaarish/abri"
-homepage = "https://github.com/bhesaniaaarish/abri"
+homepage = "https://bhesaniaaarish.github.io/abri/"
 readme = "README.md"
 keywords = ["cryptography", "post-quantum", "encryption", "signatures", "hybrid"]
 categories = ["cryptography"]
 authors = ["Aarish Bhesania"]
-publish = false
 # Locked dependencies need 1.89 (aes, keccak, frodo-kem-rs) and the workspace uses
 # usize::is_multiple_of (stable in 1.91). CI checks this exact version.
 rust-version = "1.91"

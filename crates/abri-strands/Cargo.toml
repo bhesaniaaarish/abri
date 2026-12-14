@@ -11,7 +11,6 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
-publish.workspace = true
 description = "Key-establishment strands of break-survivable cryptography: ML-KEM with a twin engine, salted FrodoKEM, HQC, DHKEM(P-384), an X25519 sentinel and optional Classic McEliece."
 rust-version.workspace = true
 readme.workspace = true
@@ -30,7 +29,7 @@ workspace = true
 
 # Versions are pinned exactly in this crate.
 [dependencies]
-abri-core = { path = "../abri-core" }
+abri-core = { path = "../abri-core", version = "0.1.0" }
 libcrux-ml-kem = { version = "=0.0.13", default-features = false, features = ["mlkem768", "mlkem1024"] }
 ml-kem = { version = "=0.3.7", features = ["zeroize", "hazmat"] }
 frodo-kem-rs = { version = "=0.10.0", default-features = false, features = ["frodo976aes", "frodo1344aes"] }

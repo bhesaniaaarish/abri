@@ -11,7 +11,6 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
-publish.workspace = true
 description = "Command-line tool of Abri: keys, sealing, re-wrap, signatures, inspection, policy, self-test and benchmarks."
 rust-version.workspace = true
 readme.workspace = true
@@ -33,11 +32,11 @@ workspace = true
 # the two operating system calls that need unsafe code (linking an unnamed file and waiting for
 # termination signals), which the project keeps in that crate only.
 [dependencies]
-abri = { path = "../abri" }
-abri-ffi = { path = "../abri-ffi" }
-abri-core = { path = "../abri-core" }
-abri-strands = { path = "../abri-strands" }
-abri-sig = { path = "../abri-sig" }
-abri-envelope = { path = "../abri-envelope", features = ["redteam"] }
-abri-policy = { path = "../abri-policy" }
-abri-canary = { path = "../abri-canary" }
+abri = { path = "../abri", version = "0.1.0" }
+abri-ffi = { path = "../abri-ffi", version = "0.1.0" }
+abri-core = { path = "../abri-core", version = "0.1.0" }
+abri-strands = { path = "../abri-strands", version = "0.1.0" }
+abri-sig = { path = "../abri-sig", version = "0.1.0" }
+abri-envelope = { path = "../abri-envelope", version = "0.1.0", features = ["redteam"] }
+abri-policy = { path = "../abri-policy", version = "0.1.0" }
+abri-canary = { path = "../abri-canary", version = "0.1.0" }

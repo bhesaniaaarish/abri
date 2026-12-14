@@ -11,7 +11,6 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
-publish.workspace = true
 description = "Signatures of break-survivable cryptography: ML-DSA, ECDSA P-384, SLH-DSA and one-time LMS components, the RFC 10073 operational composite, the three-way authority composite and dual-hash batch signatures."
 rust-version.workspace = true
 readme.workspace = true
@@ -21,7 +20,7 @@ workspace = true
 
 # Versions are pinned exactly. sha2, sha3 and p384 share digest 0.11 with abri-core.
 [dependencies]
-abri-core = { path = "../abri-core" }
+abri-core = { path = "../abri-core", version = "0.1.0" }
 ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc", "zeroize"] }
 libcrux-ml-dsa = { version = "=0.0.13", default-features = false, features = ["mldsa65", "mldsa87"] }
 p384 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "arithmetic"] }

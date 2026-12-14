@@ -11,7 +11,6 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
-publish.workspace = true
 description = "Key event log of break-survivable cryptography: inception, delegation, primary and reserve escape events, witnessed checkpoints and lifeboat commitments."
 rust-version.workspace = true
 readme.workspace = true
@@ -25,7 +24,7 @@ workspace = true
 
 # Versions are pinned exactly.
 [dependencies]
-abri-core = { path = "../abri-core" }
-abri-sig = { path = "../abri-sig" }
+abri-core = { path = "../abri-core", version = "0.1.0" }
+abri-sig = { path = "../abri-sig", version = "0.1.0" }
 thiserror = { version = "=2.0.21" }
 zeroize = { version = "=1.9.2", features = ["derive"] }
