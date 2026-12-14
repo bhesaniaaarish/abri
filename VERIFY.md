@@ -5,13 +5,8 @@
 
 Abri 0.1.0 was released on 14 December 2026 by Aarish Bhesania.
 
-1. The release tag `v0.1.0` points to a commit that GitHub shows as **Verified**: GitHub signed it on behalf of the account `bhesaniaaarish`.
-2. Download the source archive from the Releases page and compare its SHA-256 with the value listed in the release notes:
-
-   ```
-   sha256sum abri-0.1.0.tar.gz
-   ```
-
+1. The release tag `v0.1.0` points to a commit that GitHub shows as **Verified**: GitHub signed it on behalf of the account `bhesaniaaarish` when the author committed through the GitHub website.
+2. Check out the tag and confirm it: `git clone --branch v0.1.0 https://github.com/bhesaniaaarish/abri` and compare `git rev-parse HEAD` with the commit shown on the release page.
 3. Build offline from the vendored sources and run the checks:
 
    ```
