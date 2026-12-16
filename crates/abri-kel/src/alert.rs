@@ -24,7 +24,8 @@ pub enum KelAlert {
         /// Sequence number of the escape event.
         seq: u64,
     },
-    /// An issuer revocation below the floor was logged and waits out the reserve delay.
+    /// An issuer revocation that would go below the floor, or leave fewer issuers in force
+    /// than the advisory threshold, was logged and waits out the reserve delay.
     IssuerRevocationDelayed {
         /// Sequence number of the revoked delegation.
         target: u64,

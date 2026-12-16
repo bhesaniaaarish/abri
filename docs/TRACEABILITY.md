@@ -9,7 +9,7 @@ Every finding is listed once, with its disposition: **Fixed** (code or paper cha
 | ID | Finding | Disposition | Where |
 |---|---|---|---|
 | 1.1 | Ratchet has no lag bound or resynchronization | Fixed (signed resynchronization event on the roadmap) | `crates/abri/src/epoch.rs` retained window, sender cadence, commit rate; WP 3.8, 9.2 |
-| 1.2 | Authority-key theft can revoke issuers down to zero | Mitigated (delay and alerts; a residual halt after the delay without an escape is documented) | Issuer floor with delayed revocation, threshold not lowered (abri-kel); WP 3.10 |
+| 1.2 | Authority-key theft can revoke issuers down to zero | Mitigated (delay and alerts; a residual halt after the delay without an escape is documented) | Issuer floor with delayed revocation; threshold basis raised on every revocation and never lowered until an escape; a revocation that would leave fewer issuers than the threshold is delayed like a below-floor one (abri-kel, FIX-M2); WP 3.10 |
 | 1.3 | A forged Compromised advisory is permanent | Fixed | Erratum event, `Engine::apply_erratum`; WP 3.10 |
 | 1.4 | Stream sequence numbers can jump the window unboundedly | Fixed | `MAX_SEQ_AHEAD` = 2^16, `WindowLimits::max_seq_ahead`; WP 3.7 |
 | 1.5 | Accepted-handshake state grows without bound | Fixed | `StreamAcceptor` capacity 65,536 and per-sender rate; WP 3.7 |

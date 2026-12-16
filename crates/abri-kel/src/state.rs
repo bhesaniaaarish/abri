@@ -43,8 +43,9 @@
 //! * a revocation of an advisory issuer that would leave fewer issuers in force than the floor
 //!   (default 3) does not take effect at once: it waits `D` certified checkpoints after the first
 //!   one that covers it, any escape cancels it, and the advisory threshold is computed over the
-//!   issuer set at the start of the delay, so a thief of the authority key can neither empty the
-//!   set nor shrink the quorum to a single forged signature before an escape;
+//!   issuer set at the start of the delay and never over fewer than the issuer floor, including
+//!   after an escape, so a thief of the authority key can neither empty the set nor shrink the
+//!   quorum to a single forged signature, and a single issuer is never the whole quorum;
 //! * a pending reserve escape freezes revocations, witness rotations and new issuers, and a
 //!   second reserve escape is refused; only a primary escape overrides it;
 //! * after an escape has taken effect the new authority may log an erratum that withdraws a
@@ -220,9 +221,10 @@ pub struct KelState {
     pub pending_revocations: Vec<PendingRevocation>,
     /// Floor of the advisory issuers in force (see [`crate::types::DEFAULT_ISSUER_FLOOR`]).
     pub issuer_floor: usize,
-    /// Number of issuers in force when the first below-floor revocation started its delay;
-    /// the advisory threshold is computed over at least this many issuers until an escape
-    /// takes effect, so removing issuers never lowers the quorum.
+    /// Largest number of advisory issuers in force before any revocation of an in-force
+    /// issuer since the last escape (zero in a new log; the issuer floor after an escape). The advisory
+    /// threshold is computed over at least this many issuers, so removing issuers never
+    /// lowers the quorum; only an escape resets it.
     pub quorum_basis: usize,
     /// Errata logged, in log order.
     pub errata: Vec<ErratumRecord>,
@@ -302,9 +304,19 @@ impl KelState {
     }
 
     /// The advisory threshold: a strict majority of the issuers in force, computed over at
-    /// least [`KelState::quorum_basis`] issuers.
+    /// least [`KelState::quorum_basis`] issuers and never over fewer than
+    /// [`KelState::issuer_floor`]. It never falls when an issuer is revoked; a revocation that
+    /// would leave fewer issuers in force than this threshold waits out the delay, so the
+    /// advisory channel is never halted before an escape can cancel it. With the default floor
+    /// 3 the threshold is at least 2, so a single issuer is never the whole quorum, including
+    /// right after an escape. Below the floor the threshold is `issuer_floor / 2 + 1`; it is not
+    /// unsatisfiable (two issuers meet threshold 2 under floor 3).
     pub fn advisory_threshold(&self) -> usize {
-        self.issuers_in_force().max(self.quorum_basis) / 2 + 1
+        self.issuers_in_force()
+            .max(self.quorum_basis)
+            .max(self.issuer_floor)
+            / 2
+            + 1
     }
 
     /// Positions that an escape through `chain` must publish now.
@@ -481,15 +493,24 @@ impl KelState {
                 }
                 let d = &self.delegations[idx];
                 if self.issuer_in_force(d) {
+                    let in_force = self.issuers_in_force();
                     let doomed = self
                         .pending_revocations
                         .iter()
                         .filter(|p| p.target != *seq)
                         .count();
-                    let remaining = self.issuers_in_force().saturating_sub(doomed + 1);
-                    if remaining < self.issuer_floor {
-                        let basis = self.issuers_in_force();
-                        self.quorum_basis = self.quorum_basis.max(basis);
+                    let remaining = in_force.saturating_sub(doomed + 1);
+                    // FIX-M2 (audit M-1): the advisory quorum is a property of the issuer set
+                    // before the removal. Raise the basis to the pre-revocation count first, so
+                    // the threshold can only hold or rise; only an escape resets it.
+                    self.quorum_basis = self.quorum_basis.max(in_force);
+                    let threshold = self.quorum_basis / 2 + 1;
+                    // A revocation that would leave fewer issuers in force than the threshold
+                    // would halt the advisory channel; like a below-floor revocation it waits
+                    // out the delay, and any escape cancels it. A log that disabled the floor
+                    // (`Kel::with_issuer_floor(0)`) keeps immediate revocations.
+                    let halts = self.issuer_floor > 0 && remaining < threshold;
+                    if remaining < self.issuer_floor || halts {
                         self.pending_revocations.push(PendingRevocation {
                             seq: self.event_count,
                             due: None,
@@ -717,7 +738,9 @@ impl KelState {
         }
         self.pending_rotation = None;
         self.pending_revocations.clear();
-        self.quorum_basis = 0;
+        // An escape voids every delegation. The basis is re-armed from the floor, not zeroed,
+        // so the first issuer re-delegated after the escape is not the entire quorum.
+        self.quorum_basis = self.issuer_floor;
         self.last_effect = self.event_count;
     }
 

@@ -38,7 +38,7 @@ use crate::event::{Event, EventBody, SignedEvent};
 use crate::labels;
 use crate::scheme::KelScheme;
 use crate::state::{CheckpointEffects, KelState};
-use crate::types::{ControllerId, LifeboatCommit, DIGEST_LEN};
+use crate::types::{ControllerId, LifeboatCommit, DEFAULT_ISSUER_FLOOR, DIGEST_LEN};
 
 /// An entry of the log: an event or a certified checkpoint.
 ///
@@ -384,12 +384,35 @@ impl Kel {
 
     /// Sets the floor of the advisory issuers in force (default
     /// [`crate::types::DEFAULT_ISSUER_FLOOR`]), for a log that has had no event after its
-    /// inception. A lower floor is a weaker setting; the caller reports it.
+    /// inception. The floor bounds the advisory threshold from below and decides when an
+    /// issuer revocation is delayed.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a floor below [`crate::types::DEFAULT_ISSUER_FLOOR`] (use
+    /// [`Kel::with_weak_issuer_floor`] for a lab or test log), and once the log holds an event
+    /// after its inception.
+    pub fn with_issuer_floor(self, floor: usize) -> Result<Self> {
+        if floor < DEFAULT_ISSUER_FLOOR {
+            return Err(KelError::InvalidEvent(
+                "an issuer floor below 3 needs with_weak_issuer_floor",
+            ));
+        }
+        self.set_issuer_floor(floor)
+    }
+
+    /// Sets an issuer floor below [`crate::types::DEFAULT_ISSUER_FLOOR`]. Lab and test use
+    /// only: a floor of 0 or 1 lets a single issuer be the whole advisory quorum and disables
+    /// the delayed revocation of the last issuers; the caller reports the weaker setting.
     ///
     /// # Errors
     ///
     /// Fails once the log holds an event after its inception.
-    pub fn with_issuer_floor(mut self, floor: usize) -> Result<Self> {
+    pub fn with_weak_issuer_floor(self, floor: usize) -> Result<Self> {
+        self.set_issuer_floor(floor)
+    }
+
+    fn set_issuer_floor(mut self, floor: usize) -> Result<Self> {
         if self.state.event_count != 1 {
             return Err(KelError::InvalidEvent(
                 "the issuer floor is set before the first event",

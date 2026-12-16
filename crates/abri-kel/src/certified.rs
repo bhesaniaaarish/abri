@@ -172,7 +172,8 @@ impl CertifiedState {
     }
 
     /// The advisory threshold of the certified prefix: a strict majority of the issuers in
-    /// force, computed over at least the issuer set at the start of a delayed revocation.
+    /// force, computed over at least the issuer set at the start of a delayed revocation and
+    /// never over fewer than the issuer floor, including after an escape.
     pub fn advisory_threshold(&self) -> usize {
         self.state.advisory_threshold()
     }

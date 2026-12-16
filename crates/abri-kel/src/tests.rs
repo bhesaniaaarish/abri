@@ -2107,7 +2107,7 @@ fn fa1_a_thief_head_does_not_survive_an_escape() {
 fn fa3_issuers_are_unique_and_take_effect_after_the_delay() {
     let mut w = World::new(fast(), 1, 2);
     // The issuer floor has its own tests; here a single issuer may be revoked at once.
-    w.kel = w.kel.clone().with_issuer_floor(0).unwrap();
+    w.kel = w.kel.clone().with_weak_issuer_floor(0).unwrap();
     w.delegate(DelegationKind::AdvisoryIssuer, b"i1").unwrap();
     assert!(w.delegate(DelegationKind::AdvisoryIssuer, b"i1").is_err());
     assert!(w
@@ -2212,13 +2212,15 @@ fn revoke_all_issuers_attack_is_delayed_and_an_escape_cancels_it() {
     );
     w.checkpoint(); // covers them: due = c + D
     assert_eq!(w.certified().advisory_issuers_in_force().len(), 3);
-    assert_eq!(w.certified().advisory_threshold(), 2);
+    // FIX-M2 (audit M-1): the two immediate revocations raised the basis to 5, so the
+    // threshold stays 3 over the 3 issuers in force (it decayed to 2 before the fix).
+    assert_eq!(w.certified().advisory_threshold(), 3);
     // The controller escapes inside the delay: every pending revocation is cancelled.
     let e = w.escape_event(Chain::Primary);
     w.kel.append_event(e).unwrap();
     w.adopt(Chain::Primary);
     assert!(w.st().pending_revocations.is_empty());
-    assert_eq!(w.st().quorum_basis, 0);
+    assert_eq!(w.st().quorum_basis, w.st().issuer_floor);
     assert!(w
         .kel
         .drain_alerts()
@@ -2401,4 +2403,106 @@ fn witness_schemes_need_a_post_quantum_component() {
     ] {
         assert!(pq(&abri_sig::AuthorityComposite::new(suite).components()));
     }
+}
+
+/// FIX-H7: with the default floor 3 a single advisory issuer is never the whole quorum.
+#[test]
+fn the_threshold_never_falls_below_the_floor() {
+    let mut w = World::new(fast(), 1, 2); // default floor 3
+    issuers_in_force(&mut w, 1);
+    let c = w.certified();
+    assert_eq!(c.advisory_issuers_in_force().len(), 1);
+    assert!(c.advisory_threshold() >= 2, "a single issuer was the whole quorum");
+    assert!(c.advisory_threshold() > c.advisory_issuers_in_force().len());
+}
+
+/// FIX-H7: an escape re-arms the quorum basis from the floor, so the first issuer
+/// re-delegated after the escape is not the whole quorum.
+#[test]
+fn an_escape_does_not_reset_the_quorum_to_one() {
+    let mut w = World::new(fast(), 1, 2);
+    issuers_in_force(&mut w, 3);
+    let e = w.escape_event(Chain::Primary);
+    w.kel.append_event(e).unwrap();
+    w.adopt(Chain::Primary);
+    assert_eq!(w.st().quorum_basis, w.st().issuer_floor);
+    // Certify the escape before the new authority delegates (correct whether or not a
+    // delegation is accepted in the same uncertified window as the escape).
+    w.checkpoint();
+    w.delegate(DelegationKind::AdvisoryIssuer, &[0xA5; 8]).unwrap();
+    for _ in 0..=w.st().reserve_delay {
+        w.checkpoint();
+    }
+    let c = w.certified();
+    assert_eq!(c.advisory_issuers_in_force().len(), 1);
+    assert!(c.advisory_threshold() >= 2, "one post-escape issuer was the whole quorum");
+    assert!(c.advisory_threshold() > c.advisory_issuers_in_force().len());
+}
+
+/// FIX-H7: a floor below 3 is refused unless explicitly requested as weak.
+#[test]
+fn a_weak_issuer_floor_needs_the_explicit_setter() {
+    let w = World::new(fast(), 1, 2);
+    assert!(w.kel.clone().with_issuer_floor(0).is_err());
+    assert!(w.kel.clone().with_issuer_floor(2).is_err());
+    assert!(w.kel.clone().with_issuer_floor(3).is_ok());
+    assert!(w.kel.clone().with_weak_issuer_floor(0).is_ok());
+}
+
+/// FIX-M2 (audit M-1): revocations above the floor never lower the advisory threshold, and a
+/// revocation that would leave fewer issuers in force than the threshold waits out the delay
+/// instead of halting the advisory channel at once.
+#[test]
+fn revoking_issuers_above_the_floor_never_lowers_the_advisory_threshold() {
+    let mut w = World::new(fast(), 1, 2);
+    let seqs = issuers_in_force(&mut w, 7); // default floor 3
+    let before = w.certified().advisory_threshold();
+    assert_eq!(before, 4);
+    // 7 -> 6 -> 5 -> 4: each leaves at least the threshold in force, so each is immediate.
+    for s in &seqs[..3] {
+        revoke(&mut w, *s).unwrap();
+    }
+    assert!(w.st().pending_revocations.is_empty());
+    // A fourth would leave 3 < 4 issuers in force: it is delayed, not immediate.
+    revoke(&mut w, seqs[3]).unwrap();
+    assert_eq!(w.st().pending_revocations.len(), 1);
+    assert!(w
+        .kel
+        .drain_alerts()
+        .iter()
+        .any(|a| matches!(a, KelAlert::IssuerRevocationDelayed { .. })));
+    w.checkpoint();
+    assert_eq!(w.certified().advisory_issuers_in_force().len(), 4);
+    assert_eq!(w.certified().advisory_threshold(), before);
+    assert!(w.certified().advisory_threshold() <= w.certified().advisory_issuers_in_force().len());
+    // An escape inside the delay cancels it and resets the basis.
+    let e = w.escape_event(Chain::Primary);
+    w.kel.append_event(e).unwrap();
+    w.adopt(Chain::Primary);
+    assert!(w.st().pending_revocations.is_empty());
+    assert_eq!(w.st().quorum_basis, w.st().issuer_floor); // FIX-H7 re-arms from the floor
+    assert!(w
+        .kel
+        .drain_alerts()
+        .contains(&KelAlert::IssuerRevocationCancelled { count: 1 }));
+}
+
+/// FIX-M2: without an escape the delayed revocation matures and the threshold keeps its
+/// basis, so policy renewal halts only after the delay (WP 3.10), never immediately.
+#[test]
+fn a_halting_issuer_revocation_matures_only_after_the_delay_and_keeps_the_basis() {
+    let mut w = World::new(fast(), 1, 2);
+    let seqs = issuers_in_force(&mut w, 7);
+    for s in &seqs[..4] {
+        revoke(&mut w, *s).unwrap();
+    }
+    assert_eq!(w.st().pending_revocations.len(), 1);
+    for _ in 0..=w.st().reserve_delay {
+        w.checkpoint(); // the first covers it (due = c + D), the last matures it
+    }
+    assert!(w.st().pending_revocations.is_empty());
+    let c = w.certified();
+    assert_eq!(c.advisory_issuers_in_force().len(), 3);
+    assert_eq!(c.advisory_threshold(), 7 / 2 + 1);
+    assert!(c.advisory_threshold() > c.advisory_issuers_in_force().len());
 }

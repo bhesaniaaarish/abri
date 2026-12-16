@@ -588,7 +588,7 @@ fn b07_advisories_need_authority_issuers_delegated_in_the_certified_log() {
     let mut log = Log::new();
     // The floor of the issuer set has its own regression tests; here one revocation is
     // immediate.
-    log.kel = log.kel.clone().with_issuer_floor(0).unwrap();
+    log.kel = log.kel.clone().with_weak_issuer_floor(0).unwrap();
     let members: Vec<AuthorityKey> = (0..3)
         .map(|_| AuthorityKey::generate_for(Profile::Compact).unwrap())
         .collect();
