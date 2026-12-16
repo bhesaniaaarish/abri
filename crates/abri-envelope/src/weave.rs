@@ -35,32 +35,55 @@ pub struct Woven {
     pub cts: Vec<Vec<u8>>,
 }
 
-/// Largest number of validated encapsulation keys the process remembers.
-const KEY_CACHE_MAX: usize = 4096;
+/// Largest number of validated encapsulation keys the process remembers per algorithm. Only
+/// KEM identities ever reach the cache (10 of the 22 identities in 0.1.3), so the process-wide
+/// bound is 10 x 4096 digests of 64 bytes, about 2.6 MiB plus `HashSet` overhead.
+const KEY_CACHE_MAX_PER_ALG: usize = 4096;
 
-type KeyCache = std::sync::Mutex<std::collections::HashSet<(abri_core::AlgId, [u8; 64])>>;
+/// One cache shard: the digests of encapsulation keys that passed `check_ek` for one algorithm.
+/// Each shard sits behind its own read-mostly lock, so a hit takes one read lock on one shard
+/// and a miss takes a write lock on that shard only. `check_ek` runs outside every lock.
+type Shard = std::sync::RwLock<std::collections::HashSet<[u8; 64]>>;
 
-fn key_cache() -> &'static KeyCache {
-    static CACHE: std::sync::OnceLock<KeyCache> = std::sync::OnceLock::new();
-    CACHE.get_or_init(Default::default)
+/// Returns the process-wide cache: exactly one shard per [`abri_core::AlgId`], in the order of
+/// [`abri_core::AlgId::ALL`].
+fn key_cache() -> &'static [Shard] {
+    static CACHE: std::sync::OnceLock<Vec<Shard>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| (0..abri_core::AlgId::COUNT).map(|_| Shard::default()).collect())
+}
+
+/// Returns the shard that belongs to `alg` alone. Digests are not bound to the algorithm, so
+/// two algorithms must never share a shard; position indexing guarantees that. `ALL` lists every
+/// variant, so the `unwrap_or(0)` branch is unreachable; it only avoids a panic path.
+fn shard_for(alg: abri_core::AlgId) -> &'static Shard {
+    let i = abri_core::AlgId::ALL
+        .iter()
+        .position(|a| *a == alg)
+        .unwrap_or(0);
+    &key_cache()[i]
 }
 
 /// Validates an encapsulation key once per process: the structural check of a key that already
-/// passed (same mechanism, same digest of the key) is skipped. Only successes are remembered, the
-/// cache holds public data only, and it is cleared when it reaches [`KEY_CACHE_MAX`] entries.
+/// passed (same mechanism, same digest of the key) is skipped. Only successes are remembered and
+/// the cache holds public data only. When a shard reaches [`KEY_CACHE_MAX_PER_ALG`] entries,
+/// half of it is evicted rather than all of it, so one burst of distinct keys cannot flush the
+/// cache. A poisoned lock is treated as a miss on read and skips the insert on write, so the
+/// check always fails safe towards running `check_ek`.
 fn check_key_cached(s: &StrandEncaps<'_>, ekd: &[u8; 64]) -> Result<()> {
-    let id = (s.strand.alg(), *ekd);
-    if let Ok(c) = key_cache().lock() {
-        if c.contains(&id) {
-            return Ok(());
-        }
+    let shard = shard_for(s.strand.alg());
+    // The read guard is a temporary dropped at the end of this condition, before any write
+    // lock is taken, so there is no read-to-write upgrade on the same thread.
+    if shard.read().map(|c| c.contains(ekd)).unwrap_or(false) {
+        return Ok(());
     }
     s.strand.check_ek(s.ek)?;
-    if let Ok(mut c) = key_cache().lock() {
-        if c.len() >= KEY_CACHE_MAX {
+    if let Ok(mut c) = shard.write() {
+        if c.len() >= KEY_CACHE_MAX_PER_ALG {
+            let keep: Vec<[u8; 64]> = c.iter().copied().skip(c.len() / 2).collect();
             c.clear();
+            c.extend(keep);
         }
-        c.insert(id);
+        c.insert(*ekd);
     }
     Ok(())
 }
@@ -87,15 +110,24 @@ fn encaps_one(s: &StrandEncaps<'_>, ekd: &[u8; 64]) -> Result<(Vec<u8>, Zeroizin
 /// Most worker threads one weave uses, whatever the strand count or the host.
 const MAX_WORKERS: usize = 8;
 
-/// Runs `f` over every index, on at most [`MAX_WORKERS`] threads (and no more than the host's
-/// available parallelism), and returns the results in index order. Each call draws its own
-/// randomness from the operating system, so no generator is shared and the order of the
-/// results never depends on thread timing.
+/// Fewest strands for which a weave uses threads at all. Below this the strands run inline on
+/// the calling thread: two thread spawns cost more than overlapping two strands saves for the
+/// lattice presets. This threshold is a measured trade-off, not a security bound.
+const MIN_PARALLEL_STRANDS: usize = 3;
+
+/// Runs `f` over every index and returns the results in index order.
+///
+/// Fewer than [`MIN_PARALLEL_STRANDS`] indices, or `parallel == false`, run inline on the
+/// calling thread. Otherwise the work is strided over at most [`MAX_WORKERS`] workers (and no
+/// more than the host's available parallelism), one of which is the calling thread itself, so a
+/// call spawns at most `MAX_WORKERS - 1` threads. Each call draws its own randomness from the
+/// operating system, so no generator is shared and the order of the results never depends on
+/// thread timing.
 fn ordered_parallel<T: Send, F>(n: usize, parallel: bool, f: F) -> Vec<T>
 where
     F: Fn(usize) -> T + Sync,
 {
-    let workers = if parallel {
+    let workers = if parallel && n >= MIN_PARALLEL_STRANDS {
         std::thread::available_parallelism()
             .map_or(1, |p| p.get())
             .min(MAX_WORKERS)
@@ -115,11 +147,12 @@ where
                 .map(|i| (i, f(i)))
                 .collect::<Vec<_>>()
         };
-        // A worker the operating system refuses to start runs on this thread instead, so a
-        // thread-creation failure never panics and never changes the results.
-        let mut inline = Vec::new();
-        let mut handles = Vec::with_capacity(workers);
-        for w in 0..workers {
+        // Stride 0 always runs on this thread, so the caller works instead of idling. A worker
+        // the operating system refuses to start also runs here, so a thread-creation failure
+        // never panics and never changes the results.
+        let mut inline = vec![0usize];
+        let mut handles = Vec::with_capacity(workers - 1);
+        for w in 1..workers {
             match std::thread::Builder::new().spawn_scoped(sc, move || stride(w)) {
                 Ok(h) => handles.push(h),
                 Err(_) => inline.push(w),
@@ -166,8 +199,9 @@ fn check_strand_count(n: usize) -> Result<()> {
 
 /// Encapsulates to every strand and weaves the results.
 ///
-/// The strands run in parallel, one thread each, and the results are collected in strand order,
-/// so the output is the one [`weave_encaps_sequential`] gives for the same randomness. Each strand
+/// Three or more strands run in parallel on at most eight workers (the calling thread among
+/// them); one or two strands run inline. The results are collected in strand order, so the
+/// output is the one [`weave_encaps_sequential`] gives for the same randomness. Each strand
 /// draws its own randomness; the first error in strand order is returned.
 ///
 /// `secret` is the relationship secret pair, or [`KeyPair::zero`] at first contact.
@@ -367,6 +401,31 @@ mod bounds_tests {
     }
 
     #[test]
+    fn two_strands_run_inline_and_caller_takes_stride_zero() {
+        let caller = std::thread::current().id();
+
+        // Fewer than MIN_PARALLEL_STRANDS indices never leave the calling thread.
+        for n in 0..MIN_PARALLEL_STRANDS {
+            let ids = ordered_parallel(n, true, |_| std::thread::current().id());
+            assert_eq!(ids.len(), n);
+            assert!(ids.iter().all(|id| *id == caller), "n = {n} spawned a thread");
+        }
+
+        // At the threshold and above, results stay in index order and index 0 (stride 0)
+        // always runs on the calling thread.
+        for n in [MIN_PARALLEL_STRANDS, 5, 40] {
+            let out = ordered_parallel(n, true, |i| (i, std::thread::current().id()));
+            assert_eq!(
+                out.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+                (0..n).collect::<Vec<_>>()
+            );
+            assert_eq!(out[0].1, caller, "stride 0 left the calling thread for n = {n}");
+            let distinct: std::collections::HashSet<_> = out.iter().map(|(_, id)| *id).collect();
+            assert!(distinct.len() <= MAX_WORKERS);
+        }
+    }
+
+    #[test]
     fn no_secret_and_no_strand_is_refused() {
         let none: [StrandEncaps<'_>; 0] = [];
         assert!(weave_encaps(&KeyPair::zero(), b"h", &none).is_err());
@@ -385,5 +444,96 @@ mod bounds_tests {
         assert!(check_strand_count(1).is_ok());
         assert!(check_strand_count(crate::record::MAX_ALGS).is_ok());
         assert!(check_strand_count(crate::record::MAX_ALGS + 1).is_err());
+    }
+}
+
+#[cfg(test)]
+mod key_cache_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Size of one full cache shard. Equal to `KEY_CACHE_MAX` in 0.1.3 and to
+    /// `KEY_CACHE_MAX_PER_ALG` after the fix; written as a literal so the test compiles on both.
+    const FULL: usize = 4096;
+
+    /// Strand whose `check_ek` always passes and counts its calls. It reports a signature
+    /// identity (`Ed25519`) that no real KEM strand or other test uses, so after the fix its
+    /// shard is private to this test even when tests run in parallel.
+    struct CountingKem {
+        checks: AtomicUsize,
+    }
+
+    impl KemStrand for CountingKem {
+        fn alg(&self) -> abri_core::AlgId {
+            abri_core::AlgId::Ed25519
+        }
+        fn keygen(&self) -> abri_core::Result<(Vec<u8>, Zeroizing<Vec<u8>>)> {
+            unreachable!("not used by the cache test")
+        }
+        fn encaps(&self, _ek: &[u8]) -> abri_core::Result<(Vec<u8>, Zeroizing<Vec<u8>>)> {
+            unreachable!("not used by the cache test")
+        }
+        fn decaps(&self, _dk: &[u8], _ct: &[u8]) -> abri_core::Result<Zeroizing<Vec<u8>>> {
+            unreachable!("not used by the cache test")
+        }
+        fn ek_len(&self) -> usize {
+            1
+        }
+        fn check_ek(&self, _ek: &[u8]) -> abri_core::Result<()> {
+            self.checks.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn ct_len(&self) -> usize {
+            1
+        }
+    }
+
+    fn digest(i: usize) -> [u8; 64] {
+        let mut d = [0xA5u8; 64];
+        d[..8].copy_from_slice(&(i as u64).to_be_bytes());
+        d
+    }
+
+    #[test]
+    fn one_burst_past_capacity_does_not_flush_the_cache() {
+        let strand = CountingKem {
+            checks: AtomicUsize::new(0),
+        };
+        let s = StrandEncaps {
+            strand: &strand,
+            ek: &[0u8],
+        };
+        // Fill the shard and push one key past capacity, which triggers exactly one eviction.
+        for i in 0..=FULL {
+            check_key_cached(&s, &digest(i)).unwrap();
+        }
+        assert_eq!(strand.checks.load(Ordering::SeqCst), FULL + 1);
+
+        // Probe the first FULL keys again. A hit skips `check_ek`.
+        let before = strand.checks.load(Ordering::SeqCst);
+        for i in 0..FULL {
+            check_key_cached(&s, &digest(i)).unwrap();
+        }
+        let misses = strand.checks.load(Ordering::SeqCst) - before;
+        let hits = FULL - misses;
+        // After a half eviction about FULL / 2 of the probed keys are still cached; the first
+        // eviction during the probe can only happen after 2047 further misses, so survivors
+        // probed before it are certain hits. Clearing the whole cache leaves zero hits.
+        assert!(hits > 0, "one burst flushed the whole key cache: {hits} hits of {FULL}");
+    }
+
+    #[test]
+    fn a_hit_skips_check_ek() {
+        let strand = CountingKem {
+            checks: AtomicUsize::new(0),
+        };
+        let s = StrandEncaps {
+            strand: &strand,
+            ek: &[0u8],
+        };
+        let d = digest(usize::MAX);
+        check_key_cached(&s, &d).unwrap();
+        check_key_cached(&s, &d).unwrap();
+        assert_eq!(strand.checks.load(Ordering::SeqCst), 1);
     }
 }
