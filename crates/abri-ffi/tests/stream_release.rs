@@ -339,3 +339,96 @@ fn descriptor_functions_are_guarded_in_the_header() {
         assert!(at > guard && at < end, "{f} outside the guard");
     }
 }
+
+/// An `O_APPEND` output that already holds data keeps that data when `abri_open_fd` fails after
+/// writing started. The output error is produced for real: the open runs in a child copy of this
+/// test binary under a file-size limit (`ulimit -f`) with SIGXFSZ ignored, so a write past the
+/// limit fails with EFBIG part-way through the plaintext.
+#[cfg(unix)]
+#[test]
+fn an_o_append_target_survives_a_failed_open() {
+    use std::os::fd::AsRawFd;
+    const CHILD: &str = "ABRI_M9_ROLLBACK_CHILD";
+    const PRE: usize = 4096;
+    if let Some(dir) = std::env::var_os(CHILD) {
+        // Child: open under the file-size limit set by the parent's shell.
+        let dir = std::path::PathBuf::from(dir);
+        let raw = std::fs::read(dir.join("id")).unwrap();
+        let e = engine();
+        let mut id = ptr::null_mut();
+        // SAFETY: valid buffer and out pointer.
+        let rc = unsafe { abri_identity_from_bytes(raw.as_ptr(), raw.len(), &mut id) };
+        assert_eq!(rc, ABRI_OK);
+        let fin = std::fs::File::open(dir.join("env")).unwrap();
+        let fout = std::fs::OpenOptions::new()
+            .append(true)
+            .open(dir.join("target"))
+            .unwrap();
+        let mut opened = std::mem::MaybeUninit::<abri_opened>::uninit();
+        // SAFETY: valid handles and open descriptors.
+        let rc = unsafe {
+            abri_open_fd(
+                e,
+                id,
+                ptr::null(),
+                0,
+                c"compact".as_ptr(),
+                ABRI_OPEN_ALLOW_FIRST_CONTACT,
+                fin.as_raw_fd(),
+                fout.as_raw_fd(),
+                opened.as_mut_ptr(),
+                ptr::null_mut(),
+            )
+        };
+        // The write past the limit must fail the call (ABRI_ERR_IO, or ABRI_ERR_ROLLBACK if the
+        // rollback itself failed, which the parent then also detects through the file content).
+        assert_ne!(rc, ABRI_OK, "the size limit did not stop the write");
+        // SAFETY: handles from the library.
+        unsafe {
+            abri_identity_free(id);
+            abri_engine_free(e);
+        }
+        return;
+    }
+    // Parent: prepare a sealed stream, the identity and an O_APPEND target holding PRE bytes.
+    let e = engine();
+    let id = identity(b"m9");
+    let pubb = public(e, id);
+    let dir = scratch("m9-append");
+    let data: Vec<u8> = (0..200_000usize).map(|i| (i % 251) as u8).collect();
+    std::fs::write(dir.join("env"), seal(e, &pubb, &data)).unwrap();
+    let mut b = abri_buffer {
+        ptr: ptr::null_mut(),
+        len: 0,
+    };
+    // SAFETY: valid handle and buffer.
+    assert_eq!(unsafe { abri_identity_to_bytes(id, &mut b) }, ABRI_OK);
+    // SAFETY: the buffer holds `len` bytes allocated by the library.
+    let raw = unsafe { std::slice::from_raw_parts(b.ptr, b.len) }.to_vec();
+    // SAFETY: the buffer came from the library.
+    unsafe { abri_buffer_free(&mut b) };
+    std::fs::write(dir.join("id"), &raw).unwrap();
+    let mut pre = b"PRE-EXISTING".to_vec();
+    pre.resize(PRE, b'.');
+    std::fs::write(dir.join("target"), &pre).unwrap();
+    // `ulimit -f 16` is 16 blocks: 8,192 bytes (512-byte blocks, POSIX) or 16,384 (bash outside
+    // POSIX mode). Either is above PRE and far below the 200,000-byte plaintext. An ignored
+    // signal stays ignored across exec, so the child sees EFBIG instead of being killed.
+    let status = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("trap '' XFSZ; ulimit -f 16 || exit 97; exec \"$0\" --exact an_o_append_target_survives_a_failed_open --test-threads=1 --nocapture")
+        .arg(std::env::current_exe().unwrap())
+        .env(CHILD, &dir)
+        .status()
+        .unwrap();
+    assert!(status.success(), "child failed: {status:?}");
+    let after = std::fs::read(dir.join("target")).unwrap();
+    assert_eq!(after.len(), PRE, "the target was not restored to its length at the call");
+    assert_eq!(after, pre, "pre-existing bytes were lost");
+    // SAFETY: handles from the library.
+    unsafe {
+        abri_identity_free(id);
+        abri_engine_free(e);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

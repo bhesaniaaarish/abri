@@ -75,6 +75,12 @@ extern "C" {
  * the limit.
  */
 #define ABRI_ERR_BUFFER (-10)
+/**
+ * A call failed after writing to a regular-file out_fd, and the output could not be restored to
+ * its length and offset at the call. The file holds partial output and must be discarded; the
+ * error message also names the original failure.
+ */
+#define ABRI_ERR_ROLLBACK (-12)
 
 /* ---- Constants ---------------------------------------------------------------------------- */
 
@@ -484,7 +490,12 @@ int abri_seal_fd(const abri_engine *engine, const abri_slice *peers, size_t peer
  * verified), so any size opens; any other in_fd (a pipe, a socket) is buffered within the
  * engine's envelope limit and refused with ABRI_ERR_BUFFER beyond it. When out_fd is a regular
  * file and the call fails after writing began (an output error), it is truncated back to its
- * offset at the call; a pipe or socket receiver must discard output on any error status.
+ * length at the call (never below it, so an O_APPEND file keeps its earlier content) and its
+ * offset is restored; if that rollback fails the call returns ABRI_ERR_ROLLBACK and the file
+ * must be discarded. Bytes overwritten in place (out_fd positioned before the end of the file)
+ * cannot be restored, and on a file shared with other writers the rollback also removes bytes
+ * they appended during the call. A pipe or socket receiver must discard output on any error
+ * status.
  */
 int abri_open_fd(const abri_engine *engine, const abri_identity *identity, const uint8_t *aad,
                  size_t aad_len, const char *intents, int flags, int in_fd, int out_fd,

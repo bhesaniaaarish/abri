@@ -67,6 +67,10 @@ pub const ABRI_ERR_IO: c_int = -9;
 /// Open into a file (`abri_open_stream_to_path`), from a seekable descriptor (`abri_open_fd`), or
 /// raise the limit.
 pub const ABRI_ERR_BUFFER: c_int = -10;
+/// A call failed after writing to a regular-file `out_fd`, and the output could not be restored
+/// to its length and offset at the call (truncation, `fstat` or seek failed). The file holds
+/// partial output and must be discarded. The message names the original failure as well.
+pub const ABRI_ERR_ROLLBACK: c_int = -12;
 
 /// Profile code: Compact.
 pub const ABRI_PROFILE_COMPACT: c_int = 0;
@@ -1592,6 +1596,23 @@ unsafe fn borrow_fd(fd: c_int, what: &str) -> Result<std::mem::ManuallyDrop<std:
     }))
 }
 
+/// Restores a regular-file output of a failed `abri_open_fd` to its state at the call: the file
+/// is truncated back to its length at entry (never below it, so bytes that were there before the
+/// call survive, including on an `O_APPEND` descriptor, where writes land at the end whatever the
+/// offset), and the file offset is put back to its value at entry. Every failure is returned so
+/// that the caller can report it instead of claiming a rollback that did not happen.
+#[cfg(unix)]
+fn rollback_output(output: &std::fs::File, pos: u64, len: u64) -> std::io::Result<()> {
+    use std::io::Seek;
+    let now = output.metadata()?.len();
+    if now > len {
+        output.set_len(len)?;
+    }
+    let mut f = output;
+    f.seek(std::io::SeekFrom::Start(pos))?;
+    Ok(())
+}
+
 /// Like [`abri_seal_stream`], reading from the file descriptor `in_fd` and writing to `out_fd`
 /// (POSIX only). The descriptors stay open and owned by the caller.
 #[cfg(unix)]
@@ -1634,8 +1655,12 @@ pub unsafe extern "C" fn abri_seal_fd(
 /// that is a regular file is read twice from its current offset (verify, then decrypt again and
 /// write only the frames verified), any other input is buffered within the engine's envelope
 /// limit and refused with `ABRI_ERR_BUFFER` beyond it. When `out_fd` is a regular file and the
-/// call fails after writing started (an output error), the file is truncated back to its offset
-/// at the call. The descriptors stay open and owned by the caller.
+/// call fails after writing started (an output error), the file is truncated back to its length
+/// at the call (never below it, so an `O_APPEND` target keeps its earlier content) and its offset
+/// is restored; if that rollback fails the call returns `ABRI_ERR_ROLLBACK` and the file must be
+/// discarded. Bytes overwritten in place (an offset below the file length) cannot be restored,
+/// and bytes appended by another writer during the call are removed with the partial output.
+/// The descriptors stay open and owned by the caller.
 #[cfg(unix)]
 #[no_mangle]
 pub unsafe extern "C" fn abri_open_fd(
@@ -1663,11 +1688,14 @@ pub unsafe extern "C" fn abri_open_fd(
         let expect = open_expectation(engine, intents, flags)?;
         let seekable =
             input.metadata().is_ok_and(|m| m.is_file()) && (&*input).stream_position().is_ok();
+        // (offset, length) of a regular-file output at entry. The length, not the offset, is the
+        // rollback floor: on an O_APPEND descriptor the offset is usually 0 while every write
+        // lands at the end, and on any descriptor the bytes past the offset predate the call.
         let out_start = output
             .metadata()
-            .is_ok_and(|m| m.is_file())
-            .then(|| (&*output).stream_position().ok())
-            .flatten();
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| (&*output).stream_position().ok().map(|p| (p, m.len())));
         let result = if seekable {
             engine
                 .0
@@ -1696,17 +1724,20 @@ pub unsafe extern "C" fn abri_open_fd(
                 plaintext_len,
             )
         };
-        if result.is_err() {
-            *ctx = abri_opened::zero();
-            if let Some(at) = out_start {
-                let end = (&*output).stream_position().unwrap_or(at);
-                if end > at {
-                    let _ = output.set_len(at);
-                    let _ = (&*output).seek(std::io::SeekFrom::Start(at));
-                }
+        let e = match result {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        *ctx = abri_opened::zero();
+        if let Some((pos, len)) = out_start {
+            if let Err(undo) = rollback_output(&output, pos, len) {
+                return Err(fail(
+                    ABRI_ERR_ROLLBACK,
+                    format!("{}; output rollback failed: {undo}", e.msg),
+                ));
             }
         }
-        result
+        Err(e)
     })
 }
 

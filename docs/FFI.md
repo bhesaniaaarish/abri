@@ -68,6 +68,7 @@ Every function that can fail returns an `int`: `ABRI_OK` (0) or a negative code.
 | -8 | `ABRI_ERR_INTERNAL` | any other internal failure |
 | -9 | `ABRI_ERR_IO` | reading or writing in a streaming call failed (a callback returned an error, or a file descriptor failed) |
 | -10 | `ABRI_ERR_BUFFER` | a streamed open was refused before anything was written: the plaintext is longer than the engine's buffer limit (`abri_engine_set_max_envelope`) and the input cannot be read twice; open into a file (`abri_open_stream_to_path`), from a regular-file descriptor (`abri_open_fd`), or raise the limit |
+| -12 | `ABRI_ERR_ROLLBACK` | `abri_open_fd` failed after writing to a regular-file `out_fd` and could not restore the file to its length and offset at the call; the file holds partial output and must be discarded (the message names the original failure) |
 
 `abri_last_error_message()` returns a thread-local, NUL-terminated description of the last failure on the calling thread (an empty string after a success). The pointer stays valid until the next call into the library on that thread. Messages never contain secret bytes. Every failure to open an envelope (malformed, tampered, another intent, first contact not allowed, no wrap for the identity, unknown relationship, epoch out of range) returns `ABRI_ERR_CRYPTO` with the same message, so a sender cannot probe the receiver's state; argument errors (null pointers, an empty intent list, unknown flags) keep their own codes. Treat any negative status from `abri_open` as a refusal.
 
