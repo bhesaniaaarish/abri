@@ -14,7 +14,8 @@
   <a href="https://bhesaniaaarish.github.io/abri/whitepaper.html"><b>White paper</b></a> &nbsp;&middot;&nbsp;
   <a href="https://bhesaniaaarish.github.io/abri/attacks-tested.html"><b>Attacks tested</b></a> &nbsp;&middot;&nbsp;
   <a href="https://bhesaniaaarish.github.io/abri/use-cases.html"><b>Use cases</b></a> &nbsp;&middot;&nbsp;
-  <a href="https://github.com/bhesaniaaarish/abri/blob/main/VERIFY.md"><b>Verify a release</b></a>
+  <a href="https://github.com/bhesaniaaarish/abri/blob/main/VERIFY.md"><b>Verify a release</b></a> &nbsp;&middot;&nbsp;
+  <a href="https://github.com/bhesaniaaarish/abri-payments-modular"><b>Payments fork</b></a>
 </p>
 
 # Abri
@@ -145,6 +146,10 @@ Runnable examples (`cargo run --offline --release -p abri --example <name>`):
 | `abri` | Plug-and-play facade: identities, bundles, seal and open by intent, streams, storage presets |
 | `abri-cli` | The `abri` command line tool |
 | `abri-ffi` | C ABI over the facade, with a hand-written header (`crates/abri-ffi/include/abri.h`) |
+
+## Fork: abri-payments-modular
+
+[abri-payments-modular](https://github.com/bhesaniaaarish/abri-payments-modular) is a fork of Abri by the same author for post-quantum payment messaging: party A sends through a central switch to party B, with tokens from third-party issuers, one source of trust, and automatic algorithm fallback on a signed break notice. Every primitive comes from the FIPS 140-3 validated AWS-LC module (ML-KEM-512/768/1024, ML-DSA-44/65/87, ECDH and ECDSA on P-256, P-384, P-521, Ed25519). Read its [white paper](https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/docs/payments/index.html) and [full text](https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/crates/abri-payments-modular/docs/WHITEPAPER.md). The fork keeps this workspace unchanged and links back here.
 
 ## Status
 
