@@ -614,3 +614,122 @@ fn a_sender_cannot_step_beyond_what_the_receiver_holds() {
     assert_eq!(cadence.check_seal(10), Ok(()));
     assert_eq!(cadence.check_seal(11), Err(Error::EpochTooFar));
 }
+
+/// FIX-M3 helper: a unique store path in the temporary directory, with its sidecar removed.
+fn m3_store_path(tag: &str) -> std::path::PathBuf {
+    let p = std::env::temp_dir().join(format!("abri-m3-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_file(&p);
+    let mut l = p.clone().into_os_string();
+    l.push(".lock");
+    let _ = std::fs::remove_file(std::path::PathBuf::from(l));
+    p
+}
+
+/// FIX-M3 (M-2): two instances on one path, both opened before either commits, interleaved
+/// A.1, B.2, B.3, A.4. Every identifier must survive in the file. Deterministic, one process.
+#[test]
+fn two_instances_interleaved_commits_all_survive() {
+    let path = m3_store_path("inst");
+    let a = FileRecordReplayStore::open(&path).unwrap();
+    let b = FileRecordReplayStore::open(&path).unwrap();
+    a.commit([1; 16], u64::MAX, 1).unwrap();
+    b.commit([2; 16], u64::MAX, 1).unwrap();
+    b.commit([3; 16], u64::MAX, 1).unwrap();
+    a.commit([4; 16], u64::MAX, 1).unwrap();
+    // A commit of an identifier the other instance holds is refused, not lost or doubled.
+    assert_eq!(a.commit([2; 16], u64::MAX, 1).unwrap_err(), Error::Replayed);
+    let reopened = FileRecordReplayStore::open(&path).unwrap();
+    for id in [1u8, 2, 3, 4] {
+        assert!(reopened.seen(&[id; 16], 1).unwrap(), "identifier {id} lost");
+    }
+    // A refused commit released the lock: a third instance commits at once.
+    let started = std::time::Instant::now();
+    reopened.commit([5; 16], u64::MAX, 1).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    // `seen` observes another instance's commit without reopening.
+    assert!(a.seen(&[5; 16], 1).unwrap());
+    let lock = reopened.lock_path().to_path_buf();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(lock);
+}
+
+/// FIX-M3 child side: does nothing unless `ABRI_M3_CHILD` names a store path. Then it opens the
+/// store, prints `M3:ready`, and for each stdin line `<n>` commits `[n; 16]` and prints `M3:ok`
+/// or `M3:err`.
+#[test]
+fn m3_child_commit_server() {
+    use std::io::{BufRead, Write};
+    let Ok(path) = std::env::var("ABRI_M3_CHILD") else {
+        return;
+    };
+    let store = FileRecordReplayStore::open(&path).unwrap();
+    let mut out = std::io::stdout();
+    writeln!(out, "M3:ready").unwrap();
+    out.flush().unwrap();
+    for line in std::io::stdin().lock().lines() {
+        let n: u8 = line.unwrap().trim().parse().unwrap();
+        let r = store.commit([n; 16], u64::MAX, 1);
+        writeln!(out, "M3:{}", if r.is_ok() { "ok" } else { "err" }).unwrap();
+        out.flush().unwrap();
+    }
+}
+
+/// FIX-M3 (M-2): the same interleaving across two real processes (this test binary re-run as
+/// a child that serves commits), both opened before either commits.
+#[test]
+fn two_processes_interleaved_commits_both_survive() {
+    use std::io::{BufRead, Write};
+    struct Child {
+        proc: std::process::Child,
+        stdin: std::process::ChildStdin,
+        stdout: std::io::BufReader<std::process::ChildStdout>,
+    }
+    fn reply(c: &mut Child) -> String {
+        loop {
+            let mut line = String::new();
+            assert!(c.stdout.read_line(&mut line).unwrap() > 0, "child exited");
+            // libtest prints "test name ... " on the same line as the first output.
+            if let Some(i) = line.find("M3:") {
+                return line[i + 3..].trim().to_string();
+            }
+        }
+    }
+    fn spawn(path: &std::path::Path) -> Child {
+        let mut proc = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "m3_child_commit_server", "--nocapture", "--test-threads=1"])
+            .env("ABRI_M3_CHILD", path)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = proc.stdin.take().unwrap();
+        let stdout = std::io::BufReader::new(proc.stdout.take().unwrap());
+        let mut c = Child { proc, stdin, stdout };
+        assert_eq!(reply(&mut c), "ready");
+        c
+    }
+    fn commit(c: &mut Child, n: u8) {
+        writeln!(c.stdin, "{n}").unwrap();
+        c.stdin.flush().unwrap();
+        assert_eq!(reply(c), "ok", "commit {n}");
+    }
+    let path = m3_store_path("proc");
+    // Both processes have read the (empty) store before either commits.
+    let mut a = spawn(&path);
+    let mut b = spawn(&path);
+    commit(&mut a, 1);
+    commit(&mut b, 2);
+    commit(&mut b, 3);
+    commit(&mut a, 4);
+    for mut c in [a, b] {
+        drop(c.stdin);
+        assert!(c.proc.wait().unwrap().success());
+    }
+    let reopened = FileRecordReplayStore::open(&path).unwrap();
+    for id in [1u8, 2, 3, 4] {
+        assert!(reopened.seen(&[id; 16], 1).unwrap(), "identifier {id} lost");
+    }
+    let lock = reopened.lock_path().to_path_buf();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(lock);
+}
