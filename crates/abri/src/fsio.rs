@@ -62,7 +62,9 @@ impl TempRegistration {
     ///
     /// # Errors
     ///
-    /// The error of the rename; the name stays registered.
+    /// The error of the rename. The registration is consumed either way, so on error the name
+    /// is forgotten and the file is left in place: the caller must remove it (copy the path
+    /// with [`TempRegistration::path`] before calling).
     pub fn rename_to(mut self, target: &Path) -> std::io::Result<()> {
         std::fs::rename(&self.path, target)?;
         live().retain(|(id, _)| *id != self.id);

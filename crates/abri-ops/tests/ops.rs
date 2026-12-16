@@ -1578,3 +1578,63 @@ fn reencrypt_past_the_deadline_is_refused() {
     assert_eq!(ne.secret_until(), 1_100);
     assert_eq!(ledger.get(&id).unwrap().status, Status::Superseded);
 }
+
+/// L-12: re-wrapping a partially shredded envelope keeps the erasure on record, also after
+/// an encode and decode round trip.
+#[test]
+fn rewrap_keeps_crypto_shred_evidence() {
+    let a = Party::new(&COMPACT);
+    let b = Party::new(&COMPACT);
+    let c = Party::new(&WIDE);
+    let (ea, eb) = (a.enc(), b.enc());
+    let shared = seal(
+        &plaintext(20),
+        &params(12),
+        &[
+            Recipient {
+                id: b"cust-1",
+                secret: None,
+                strands: &ea,
+            },
+            Recipient {
+                id: b"cust-2",
+                secret: None,
+                strands: &eb,
+            },
+        ],
+        &AllowAll,
+    )
+    .unwrap();
+    let mut ledger = Ledger::new();
+    let id = ledger.register(&shared, Profile::Default, 1_000).unwrap();
+    let (gone, readable) = ledger.erase_recipient(b"cust-1");
+    assert!(gone.is_empty());
+    assert_eq!(readable, vec![id]);
+
+    let db = b.dec();
+    let me = OpenRecipient {
+        id: b"cust-2",
+        secret: None,
+        strands: &db,
+    };
+    let ec = c.enc();
+    let r = rewrap(
+        &shared,
+        &me,
+        &[Recipient {
+            id: b"cust-3",
+            secret: None,
+            strands: &ec,
+        }],
+        200,
+        &AllowAll,
+    )
+    .unwrap();
+    ledger.record_rewrap(&r.record).unwrap();
+    let e = ledger.get(&id).unwrap();
+    assert_eq!(e.generation, 1);
+    assert_eq!(e.recipients, vec![b"cust-3".to_vec()]);
+    assert_eq!(e.erased, vec![b"cust-1".to_vec()]);
+    let back = Ledger::decode(&ledger.encode()).unwrap();
+    assert_eq!(back.get(&id).unwrap().erased, vec![b"cust-1".to_vec()]);
+}

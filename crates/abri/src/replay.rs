@@ -1178,4 +1178,29 @@ mod tests {
         tiny.import(&old.export()).unwrap();
         assert!(tiny.is_empty());
     }
+
+    /// Malformed or truncated input adds nothing, also after the parse was folded into the
+    /// insert loop; well-formed input merges by keeping the later expiry.
+    #[test]
+    fn import_of_malformed_input_adds_nothing_and_merges_by_max_expiry() {
+        let s = MemoryRecordReplayStore::new();
+        s.commit([1; 16], 100, 10).unwrap();
+        s.commit([2; 16], 200, 10).unwrap();
+        let wire = s.export();
+
+        let back = MemoryRecordReplayStore::new();
+        // Truncated by one byte, and extended by one byte: both rejected, nothing added.
+        assert!(back.import(&wire[..wire.len() - 1]).is_err());
+        let mut longer = wire.clone();
+        longer.push(0);
+        assert!(back.import(&longer).is_err());
+        assert!(!back.seen(&[1; 16], 50).unwrap());
+        assert!(!back.seen(&[2; 16], 50).unwrap());
+
+        // A later expiry already present is kept; a missing entry is added.
+        back.commit([1; 16], 500, 10).unwrap();
+        back.import_at(&wire, 10).unwrap(); // import skips rows expired at its clock
+        assert!(back.seen(&[1; 16], 400).unwrap());
+        assert!(back.seen(&[2; 16], 150).unwrap());
+    }
 }

@@ -277,9 +277,22 @@ impl FileSink {
             .take()
             .ok_or_else(|| std::io::Error::other("the sink is closed"))?;
         if let Some(reg) = self.named.take() {
-            file.sync_all()?;
+            let path = reg.path().to_path_buf();
+            let synced = file.sync_all();
+            if synced.is_err() {
+                // Same hygiene as abort(): shrink the staged plaintext before the descriptor goes.
+                let _ = file.set_len(0);
+            }
             drop(file);
-            reg.rename_to(&self.target)?;
+            if let Err(e) = synced {
+                reg.remove();
+                return Err(e);
+            }
+            if let Err(e) = reg.rename_to(&self.target) {
+                // rename_to consumed and dropped the registration; the file is still on disk.
+                let _ = std::fs::remove_file(&path);
+                return Err(e);
+            }
             return sync_parent(&self.target);
         }
         let reg = TempRegistration::new(temporary_sibling(&self.target, "commit"));
@@ -415,6 +428,37 @@ mod tests {
         drop(s);
         assert!(!dir.join("never").exists());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn named_staging_file_is_removed_when_the_commit_rename_fails() {
+        let dir = std::env::temp_dir().join(format!("abri-sink-named-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let staging_path = dir.join(".out.bin.stage-test");
+        let reg = TempRegistration::new(staging_path.clone());
+        let file = create_private(reg.path()).unwrap();
+        // The parent of the target does not exist, so the rename in commit fails with NotFound
+        // after sync_all has succeeded.
+        let target = dir.join("missing-subdir").join("out.bin");
+        let mut s = FileSink {
+            target,
+            file: Some(file),
+            staging: Staging::Named,
+            named: Some(reg),
+            committed: false,
+        };
+        s.stage(b"verified plaintext").unwrap();
+        assert!(staging_path.exists());
+        assert!(s.commit().is_err());
+        assert!(!s.is_committed());
+        // abort() and Drop run as the stream opener would; neither may be needed for cleanup.
+        s.abort();
+        drop(s);
+        assert!(
+            !staging_path.exists(),
+            "the named staging file must not outlive a failed commit"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

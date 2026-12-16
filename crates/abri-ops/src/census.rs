@@ -91,7 +91,9 @@ pub struct CensusEntry {
     pub algs: Vec<AlgId>,
     /// Recipients that can still open the envelope.
     pub recipients: Vec<Vec<u8>>,
-    /// Recipients whose keys were destroyed.
+    /// Recipients whose keys were ever destroyed, kept across re-wraps. This is history, not
+    /// the current access list: an id may also appear in `recipients` if a later re-wrap
+    /// granted it again.
     pub erased: Vec<Vec<u8>>,
     /// Number of re-wraps applied since sealing.
     pub generation: u32,
@@ -211,7 +213,7 @@ impl Ledger {
         e.digest = envelope_digest(new_record);
         e.algs = algs;
         e.recipients = recipients;
-        e.erased.clear();
+        // Keep `erased`: crypto-shred evidence survives re-wraps (L-12).
         e.generation = e.generation.saturating_add(1);
         Ok(())
     }
@@ -270,7 +272,9 @@ impl Ledger {
             }
             if let Some(pos) = e.recipients.iter().position(|r| r == recipient) {
                 let r = e.recipients.remove(pos);
-                e.erased.push(r);
+                if !e.erased.contains(&r) {
+                    e.erased.push(r);
+                }
                 if e.recipients.is_empty() {
                     e.status = Status::Erased;
                     gone.push(e.id);

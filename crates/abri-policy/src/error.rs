@@ -73,9 +73,11 @@ pub enum PolicyError {
     FirstContactRestricted,
     /// The policy is stale past its grace period and the intent is strict.
     ///
-    /// Remedy: apply a newer signed advisory, or, for a locally managed policy with no advisory
-    /// chain, renew it (`Engine::renew_default_policy`, `abri_engine_renew`).
-    #[error("policy is stale beyond the grace period and the intent is strict; apply a newer advisory, or renew a locally managed policy (Engine::renew_default_policy, abri_engine_renew)")]
+    /// Remedy: apply a newer signed advisory. A policy that has applied any advisory (even one
+    /// later withdrawn) cannot be renewed locally and returns [`PolicyError::NotRenewable`];
+    /// only a locally managed policy with no advisory applied can be renewed
+    /// (`Engine::renew_default_policy`, `abri_engine_renew`).
+    #[error("policy is stale beyond the grace period and the intent is strict; apply a newer signed advisory (a policy that has applied any advisory cannot be renewed locally), or, for a locally managed policy with no advisory applied, renew it (Engine::renew_default_policy, abri_engine_renew)")]
     StalePolicy,
     /// A policy that follows an advisory chain cannot be renewed locally: its freshness comes
     /// from signed advisories only.

@@ -163,6 +163,8 @@ pub(crate) struct Applied {
 /// Largest number of applied advisories a policy keeps for [`Policy::withdraw_advisory`];
 /// older ones are folded into the base and can no longer be withdrawn.
 pub const MAX_WITHDRAWABLE: usize = 4096;
+// The withdraw-miss error text in `withdraw_advisory` names this value.
+const _: () = assert!(MAX_WITHDRAWABLE == 4096);
 
 /// What [`Policy::withdraw_advisory`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -864,14 +866,18 @@ impl Policy {
             .ledger
             .iter()
             .position(|a| abri_core::ct_eq(&a.hash, hash))
-            .ok_or(PolicyError::Malformed("no applied advisory has this hash"))?;
+            .ok_or(PolicyError::Malformed(
+                "no applied advisory has this hash (never applied here, or older than the most recent 4096 and folded into the base)",
+            ))?;
         if self.ledger[idx].withdrawn {
             return Err(PolicyError::Malformed("the advisory is already withdrawn"));
         }
         let genesis = self
             .genesis
             .clone()
-            .ok_or(PolicyError::Malformed("no applied advisory has this hash"))?;
+            .ok_or(PolicyError::Malformed(
+                "no applied advisory has this hash (never applied here, or older than the most recent 4096 and folded into the base)",
+            ))?;
         let mut next = self.clone();
         next.registry = genesis.registry.clone();
         next.standby_enabled = genesis.standby_enabled.clone();

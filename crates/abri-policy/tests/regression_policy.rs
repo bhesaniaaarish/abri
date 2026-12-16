@@ -551,3 +551,34 @@ fn b07_advisories_need_hash_based_issuers_in_worst_case() {
     ));
     p.apply_advisory(&forged, &quorum, T0 + 1).unwrap();
 }
+
+/// L-10, L-11: the oldest advisory leaves the withdrawal window and the error says so;
+/// a policy that has applied an advisory refuses local renewal even after withdrawal.
+#[test]
+fn l10_l11_withdraw_window_and_renewal_are_reported() {
+    let mut p = policy();
+    let first = Advisory::new(&p, Vec::new(), T0, 30 * 86_400).unwrap();
+    let first_hash = first.hash();
+    advise(&mut p, Vec::new(), T0);
+    assert_eq!(p.seq(), 1);
+    // The newest advisory stays withdrawable; withdrawal keeps the sequence.
+    let n = abri_policy::policy::MAX_WITHDRAWABLE;
+    for _ in 0..n {
+        advise(&mut p, Vec::new(), T0);
+    }
+    match p.withdraw_advisory(&first_hash) {
+        Err(PolicyError::Malformed(m)) => assert!(m.contains("4096"), "{m}"),
+        other => panic!("expected Malformed, got {other:?}"),
+    }
+    let last = Advisory::new(&p, Vec::new(), T0, 30 * 86_400).unwrap();
+    let last_hash = last.hash();
+    advise(&mut p, Vec::new(), T0);
+    p.withdraw_advisory(&last_hash).unwrap();
+    assert!(matches!(
+        p.renew_local(T0, 30 * 86_400),
+        Err(PolicyError::NotRenewable)
+    ));
+    assert!(PolicyError::StalePolicy
+        .to_string()
+        .contains("cannot be renewed locally"));
+}
