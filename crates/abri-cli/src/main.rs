@@ -115,10 +115,15 @@ records (every envelope command takes --max-envelope-mib <n>, default 64: the li
                                    --name <n>)
   rewrap --id <switch.id> --intent <name> [--intent ...] --to <next peer> --in <file|->
          --out <file|-> [--signer ...] [--authority-signer ...] [--relationship ...]
-         [--allow-first-contact] [--migrate] [--anchor <log>] [--max-envelope-mib <n>]
-         [--replay-store <file> [--create-replay-store]]
-                                   re-wrap only the data key (payment relay hop);
-                                   --migrate opens Compromised strands (orchestrator only)
+         [--allow-first-contact] [--migrate] [--remask] [--anchor <log>]
+         [--max-envelope-mib <n>] [--replay-store <file> [--create-replay-store]]
+                                   re-wrap only the data key (payment relay hop); without
+                                   --remask a relationship-padded record is refused (it
+                                   cannot be carried); --remask unmasks the data key under
+                                   the pad base, so this identity becomes a reader of the
+                                   payload; --migrate opens Compromised strands
+                                   (orchestrator only) and does not unmask unless --remask
+                                   is also given
   inspect <envelope|-> [--max-envelope-mib <n>]
                                    header, intent, profile, strands and sizes (a streamed
                                    envelope is read by its head only)
@@ -168,7 +173,12 @@ fn run(args: &[String]) -> CliResult {
         )?),
         "rewrap" => cmd::rewrap(Parsed::parse(
             &rest,
-            &["allow-first-contact", "migrate", "create-replay-store"],
+            &[
+                "allow-first-contact",
+                "migrate",
+                "remask",
+                "create-replay-store",
+            ],
         )?),
         "inspect" => cmd::inspect_cmd(Parsed::parse(&rest, &[])?),
         "sign" => cmd::sign(Parsed::parse(&rest, &[])?),

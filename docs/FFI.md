@@ -170,7 +170,7 @@ typedef struct {
 
 Authorize on `peer` (the label the relationship was installed for) or `relationship`, after checking `first_contact`. `profile` is derived from the strands of the verified wrap under the receiver's policy, never taken from the sender; `claimed_profile` is the header code. A header above the strands is not refused: a sender that applied an advisory the receiver has not yet applied weaves without a strand the receiver still expects, and the open is decided by the receiver's floor for the intent on the strands present. `profile` is then lower than `claimed_profile`, or `ABRI_PROFILE_NONE` when the strands meet no profile; authorize on `profile` only.
 
-`abri_rewrap` never opens a wrap whose strands are Compromised; moving data off a broken algorithm is the job of the migration orchestrator in the Rust API (`Engine::migrate_rewrap`).
+`abri_rewrap` never opens a wrap whose strands are Compromised; moving data off a broken algorithm is the job of the migration orchestrator in the Rust API (`Engine::migrate_rewrap`, which carries the masked payload, or `Engine::migrate_rewrap_remask`, which unmasks it).
 
 ### Signed seals and signer checks
 

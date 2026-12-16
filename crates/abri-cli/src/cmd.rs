@@ -910,6 +910,7 @@ pub fn rewrap(mut p: Parsed) -> CliResult {
     let input = p.req("in")?;
     let out = p.req("out")?;
     let migrate = p.flag("migrate");
+    let remask = p.flag("remask");
     let anchor = anchor_args(&mut p)?;
     let max = max_envelope(&mut p)?;
     let mut expect = expectation(&mut p)?;
@@ -935,10 +936,11 @@ pub fn rewrap(mut p: Parsed) -> CliResult {
         return Err(streamed());
     }
     let engine = engine_for(anchor.as_ref(), max)?;
-    let hop = if migrate {
-        engine.migrate_rewrap(&id, &env, &expect, &next)
-    } else {
-        engine.rewrap(&id, &env, &expect, &next)
+    let hop = match (migrate, remask) {
+        (false, false) => engine.rewrap(&id, &env, &expect, &next),
+        (true, false) => engine.migrate_rewrap(&id, &env, &expect, &next),
+        (false, true) => engine.rewrap_remask(&id, &env, &expect, &next),
+        (true, true) => engine.migrate_rewrap_remask(&id, &env, &expect, &next),
     }
     .map_err(|e| from_open("rewrap failed", e))?;
     write_output(&out, &hop, false)?;

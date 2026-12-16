@@ -2385,7 +2385,11 @@ impl Engine {
     /// before (the store of the expectation, else [`Engine::with_rewrap_replay_store`]);
     /// [`Error::InvalidArgument`] when `next` holds more than
     /// [`Engine::max_rewrap_recipients`] bundles; and the planning error when the
-    /// policy refuses the new wraps, a next bundle is expired or lacks a key. With a trust
+    /// policy refuses the new wraps, a next bundle is expired or lacks a key.
+    /// [`Error::NotExpected`] when a planned next wrap is below the profile of the inbound wrap
+    /// (the profile its strands meet under this policy, or the header claim when they meet
+    /// none), or, except in [`Engine::migrate_rewrap`], drops a key encapsulation strand that
+    /// the inbound wrap carries. With a trust
     /// anchor, every next bundle must be certified as a recipient bundle and its fingerprint an
     /// active delegation of scope [`DelegateScope::Rewrap`] ([`Error::Anchor`] otherwise).
     pub fn rewrap(
@@ -2418,13 +2422,36 @@ impl Engine {
         self.rewrap_inner(me, envelope, expect, next, false, true)
     }
 
-    /// Like [`Engine::rewrap`], but opens wraps whose strands are Compromised, for the migration
-    /// orchestrator that moves data off a broken algorithm.
+    /// Like [`Engine::rewrap`] (carries the masked payload and never holds the data key), but
+    /// opens wraps whose strands are Compromised, for the migration orchestrator that moves data
+    /// off a broken algorithm.
+    ///
+    /// A record masked under a relationship pad cannot be carried and is refused with
+    /// [`abri_envelope::Error::PadNotCarriable`]; the orchestrator that is entitled to read the
+    /// payload uses [`Engine::migrate_rewrap_remask`] instead.
     ///
     /// # Errors
     ///
     /// See [`Engine::rewrap`].
     pub fn migrate_rewrap(
+        &self,
+        me: &Identity,
+        envelope: &[u8],
+        expect: &Expect,
+        next: &[PeerBundle],
+    ) -> Result<Vec<u8>> {
+        self.rewrap_inner(me, envelope, expect, next, true, false)
+    }
+
+    /// Like [`Engine::rewrap_remask`] (unmasks the data key under the pad base and masks it
+    /// again, so the caller becomes a reader of the payload), but opens wraps whose strands are
+    /// Compromised. Reserved for the migration orchestrator; call it only when the caller is
+    /// entitled to read the payload.
+    ///
+    /// # Errors
+    ///
+    /// See [`Engine::rewrap`].
+    pub fn migrate_rewrap_remask(
         &self,
         me: &Identity,
         envelope: &[u8],
@@ -2473,7 +2500,34 @@ impl Engine {
                 a.require_delegate(&peer.fingerprint(), DelegateScope::Rewrap)?;
             }
         }
+        // The outbound wraps must not be weaker than the inbound wrap. Two checks, both on public
+        // data only (the header, the inbound wrap's strand list and `next`), before any
+        // relationship lookup, so they add no oracle:
+        // 1. Label floor: each planned profile is at least the profile the inbound strands meet
+        //    under this policy, or the header claim when they meet none. A relay whose policy
+        //    assigns the intent a lower profile is refused.
+        // 2. Strand floor (not for migration): each planned recipient carries every key
+        //    encapsulation strand of the inbound wrap. A relay whose policy redefines a profile
+        //    with fewer strands derives the same label for both sides, so the label alone does
+        //    not catch it. A migration re-wrap exists to drop a broken strand and is held to the
+        //    label floor only.
+        let inbound_floor = loc.profile.unwrap_or(loc.claimed);
+        let inbound_algs: Vec<AlgId> = loc
+            .wrap()
+            .algs()
+            .iter()
+            .copied()
+            .filter(|a| *a != AlgId::SecretStrand)
+            .collect();
         let planned = Self::plan_peers(&policy, anchor.as_ref(), loc.parsed.intent(), now, next)?;
+        for p in &planned {
+            if p.profile < inbound_floor {
+                return Err(Error::NotExpected("re-wrap below the inbound profile"));
+            }
+            if !migration && !inbound_algs.iter().all(|a| p.algs.contains(a)) {
+                return Err(Error::NotExpected("re-wrap drops an inbound strand"));
+            }
+        }
         let enc = encaps(&planned);
         let rs = recipients(&planned, &enc);
         self.resolve(me, &mut loc, expect, now, !remask)

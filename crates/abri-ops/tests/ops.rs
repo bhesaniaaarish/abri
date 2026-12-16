@@ -830,7 +830,7 @@ fn census_tracks_profile_lifetime_and_exposure() {
     other
         .record_reencrypt(
             &ia,
-            &seal_to(&plaintext(3), b"a", &p, Some(&s), 3_000),
+            &seal_to(&plaintext(3), b"a", &p, Some(&s), 1_050),
             Profile::Default,
         )
         .unwrap();
@@ -1538,4 +1538,43 @@ fn reencrypt_of_a_signed_record_requires_a_declared_hop() {
         &pt[..]
     );
     assert!(open_as(&r.record, b"new-ctx", b"bob", None, &bob).is_err());
+}
+
+#[test]
+fn reencrypt_past_the_deadline_is_refused() {
+    let q = Party::new(&WIDE);
+    let mut ledger = Ledger::new();
+    let id = ledger
+        .register(
+            &seal_to(&plaintext(4), b"a", &q, None, 1_000),
+            Profile::Compact,
+            100,
+        )
+        .unwrap();
+    assert_eq!(ledger.get(&id).unwrap().secret_until(), 1_100);
+
+    // Sealed exactly at the deadline: refused, and the old entry is untouched.
+    let at_deadline = seal_to(&plaintext(4), b"a2", &q, None, 1_100);
+    assert!(matches!(
+        ledger.record_reencrypt(&id, &at_deadline, Profile::Default),
+        Err(Error::InvalidArgument(_))
+    ));
+    // Sealed well past the deadline: refused as well.
+    let late = seal_to(&plaintext(4), b"a3", &q, None, 5_000);
+    assert!(matches!(
+        ledger.record_reencrypt(&id, &late, Profile::Default),
+        Err(Error::InvalidArgument(_))
+    ));
+    let old = ledger.get(&id).unwrap();
+    assert_eq!(old.status, Status::Live, "old entry untouched on refusal");
+    assert_eq!(old.successor, None);
+    assert_eq!(ledger.len(), 1, "nothing registered on refusal");
+
+    // Before the deadline: accepted, and the absolute deadline carries over exactly.
+    let ok = seal_to(&plaintext(4), b"a4", &q, None, 1_050);
+    let nid = ledger.record_reencrypt(&id, &ok, Profile::Default).unwrap();
+    let ne = ledger.get(&nid).unwrap();
+    assert_eq!(ne.secrecy_lifetime, 50);
+    assert_eq!(ne.secret_until(), 1_100);
+    assert_eq!(ledger.get(&id).unwrap().status, Status::Superseded);
 }

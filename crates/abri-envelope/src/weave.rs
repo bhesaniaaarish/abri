@@ -49,7 +49,11 @@ type Shard = std::sync::RwLock<std::collections::HashSet<[u8; 64]>>;
 /// [`abri_core::AlgId::ALL`].
 fn key_cache() -> &'static [Shard] {
     static CACHE: std::sync::OnceLock<Vec<Shard>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| (0..abri_core::AlgId::COUNT).map(|_| Shard::default()).collect())
+    CACHE.get_or_init(|| {
+        (0..abri_core::AlgId::COUNT)
+            .map(|_| Shard::default())
+            .collect()
+    })
 }
 
 /// Returns the shard that belongs to `alg` alone. Digests are not bound to the algorithm, so
@@ -408,7 +412,10 @@ mod bounds_tests {
         for n in 0..MIN_PARALLEL_STRANDS {
             let ids = ordered_parallel(n, true, |_| std::thread::current().id());
             assert_eq!(ids.len(), n);
-            assert!(ids.iter().all(|id| *id == caller), "n = {n} spawned a thread");
+            assert!(
+                ids.iter().all(|id| *id == caller),
+                "n = {n} spawned a thread"
+            );
         }
 
         // At the threshold and above, results stay in index order and index 0 (stride 0)
@@ -419,7 +426,10 @@ mod bounds_tests {
                 out.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
                 (0..n).collect::<Vec<_>>()
             );
-            assert_eq!(out[0].1, caller, "stride 0 left the calling thread for n = {n}");
+            assert_eq!(
+                out[0].1, caller,
+                "stride 0 left the calling thread for n = {n}"
+            );
             let distinct: std::collections::HashSet<_> = out.iter().map(|(_, id)| *id).collect();
             assert!(distinct.len() <= MAX_WORKERS);
         }
@@ -519,7 +529,10 @@ mod key_cache_tests {
         // After a half eviction about FULL / 2 of the probed keys are still cached; the first
         // eviction during the probe can only happen after 2047 further misses, so survivors
         // probed before it are certain hits. Clearing the whole cache leaves zero hits.
-        assert!(hits > 0, "one burst flushed the whole key cache: {hits} hits of {FULL}");
+        assert!(
+            hits > 0,
+            "one burst flushed the whole key cache: {hits} hits of {FULL}"
+        );
     }
 
     #[test]

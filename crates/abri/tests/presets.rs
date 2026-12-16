@@ -1450,18 +1450,16 @@ fn hop_rewrap_refuses_compromised_strands_but_migration_opens_them() {
         .unwrap();
     sign_advisory(&mut adv, &[(0, &members[0]), (1, &members[1])]).unwrap();
     engine.apply_authority_advisory(&adv, &issuers, 2).unwrap();
+    // FIX-M17: the hop re-wrap is refused on public data first (the next wrap would drop the
+    // inbound P-384 strand), before any key operation.
     assert_eq!(
         engine
             .rewrap(&switch, &env, &otp, std::slice::from_ref(&to_bank))
             .unwrap_err(),
-        Error::OpenFailed
+        Error::NotExpected("re-wrap drops an inbound strand")
     );
-    assert!(matches!(
-        last(&log),
-        Error::Envelope(abri_envelope::Error::Policy(_))
-    ));
     let moved = engine
-        .migrate_rewrap(&switch, &env, &otp, std::slice::from_ref(&to_bank))
+        .migrate_rewrap_remask(&switch, &env, &otp, std::slice::from_ref(&to_bank))
         .unwrap();
     let opened = engine.open(&bank, &moved, &otp).unwrap();
     assert_eq!(&*opened.plaintext, b"123456");
@@ -1469,6 +1467,62 @@ fn hop_rewrap_refuses_compromised_strands_but_migration_opens_them() {
         !opened.algs.contains(&AlgId::P384Ecdh),
         "the new wrap no longer weaves the Compromised strand"
     );
+}
+
+/// Regression (M-22): migration mode alone never unmasks the data key. On a relationship-pad
+/// record the carry-only `migrate_rewrap` is refused with `PadNotCarriable`; only the
+/// explicitly named `migrate_rewrap_remask` unmasks and re-masks.
+#[test]
+fn migrate_does_not_unmask_the_data_key() {
+    let (engine, log) = logged(Engine::with_preset(Preset::Payments));
+    let mut switch = Identity::generate(b"switch").unwrap();
+    let to_switch = link(&mut switch);
+    let mut bank = Identity::generate(b"bank").unwrap();
+    let to_bank = link(&mut bank);
+    let otp = intent("payment-notice");
+    let env = engine
+        .seal(
+            "payment-notice",
+            std::slice::from_ref(&to_switch),
+            b"123456",
+        )
+        .unwrap();
+    // A 2-of-3 signed advisory marks P-384 Compromised, so only migration mode opens.
+    let members: Vec<AuthorityKey> = (0..3)
+        .map(|_| AuthorityKey::generate_for(Profile::Compact).unwrap())
+        .collect();
+    let issuers: Vec<AuthorityPublic> = members.iter().map(AuthorityKey::public).collect();
+    let mut adv = engine
+        .build_advisory(
+            vec![Delta::SetAlgState {
+                alg: AlgId::P384Ecdh,
+                to: AlgState::Compromised,
+            }],
+            90 * 86_400,
+        )
+        .unwrap();
+    sign_advisory(&mut adv, &[(0, &members[0]), (1, &members[1])]).unwrap();
+    engine.apply_authority_advisory(&adv, &issuers, 2).unwrap();
+
+    // Carry-only migration: the relationship pad cannot be carried, so the data key is never
+    // unmasked and the typed reason reaches the legitimate wrap holder.
+    assert_eq!(
+        engine
+            .migrate_rewrap(&switch, &env, &otp, std::slice::from_ref(&to_bank))
+            .unwrap_err(),
+        Error::Envelope(abri_envelope::Error::PadNotCarriable)
+    );
+    assert_eq!(
+        last(&log),
+        Error::Envelope(abri_envelope::Error::PadNotCarriable)
+    );
+
+    // The explicit remask variant is the only migration path that unmasks.
+    let moved = engine
+        .migrate_rewrap_remask(&switch, &env, &otp, std::slice::from_ref(&to_bank))
+        .unwrap();
+    let opened = engine.open(&bank, &moved, &otp).unwrap();
+    assert_eq!(&*opened.plaintext, b"123456");
 }
 
 /// Regression: field values are padded to length buckets, so short values of different

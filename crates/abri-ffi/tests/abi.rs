@@ -41,14 +41,22 @@ fn structs(text: &str, out: &mut Vec<String>) {
                 None => break,
             }
         }
-        let Some(after) = rest.strip_prefix("pub struct ") else { continue };
+        let Some(after) = rest.strip_prefix("pub struct ") else {
+            continue;
+        };
         let n = ident_end(after);
         if n == 0 {
             continue;
         }
-        let Some(body) = after[n..].trim_start().strip_prefix('{') else { continue };
+        let Some(body) = after[n..].trim_start().strip_prefix('{') else {
+            continue;
+        };
         let Some(end) = body.find('}') else { continue };
-        out.push(format!("struct {} {{ {} }}", &after[..n], norm(&body[..end])));
+        out.push(format!(
+            "struct {} {{ {} }}",
+            &after[..n],
+            norm(&body[..end])
+        ));
     }
 }
 
@@ -57,15 +65,24 @@ fn consts(text: &str, out: &mut Vec<String>) {
     for (i, _) in text.match_indices("pub const ABRI_") {
         let s = &text[i + "pub const ".len()..];
         let n = ident_end(s);
-        let Some(r) = s[n..].trim_start().strip_prefix(':') else { continue };
+        let Some(r) = s[n..].trim_start().strip_prefix(':') else {
+            continue;
+        };
         let r = r.trim_start();
         let k = ident_end(r);
         if k == 0 {
             continue;
         }
-        let Some(v) = r[k..].trim_start().strip_prefix('=') else { continue };
+        let Some(v) = r[k..].trim_start().strip_prefix('=') else {
+            continue;
+        };
         let Some(end) = v.find(';') else { continue };
-        out.push(format!("const {}: {} = {}", &s[..n], &r[..k], norm(&v[..end])));
+        out.push(format!(
+            "const {}: {} = {}",
+            &s[..n],
+            &r[..k],
+            norm(&v[..end])
+        ));
     }
 }
 
@@ -74,7 +91,9 @@ fn types(text: &str, out: &mut Vec<String>) {
     for (i, _) in text.match_indices("pub type abri_") {
         let s = &text[i + "pub type ".len()..];
         let n = ident_end(s);
-        let Some(v) = s[n..].trim_start().strip_prefix('=') else { continue };
+        let Some(v) = s[n..].trim_start().strip_prefix('=') else {
+            continue;
+        };
         let Some(end) = v.find(';') else { continue };
         out.push(format!("type {} = {}", &s[..n], norm(&v[..end])));
     }
@@ -118,7 +137,12 @@ fn the_abi_digest_matches_the_exported_signatures() {
     assert!(surf.contains("const ABRI_OPENED_TEXT_LEN: usize = 256"));
     assert!(surf.contains("const ABRI_ABI_VERSION: u32 = 1"));
     // 24 in 0.1.3, plus ABRI_ERR_REPLAY, ABRI_OPEN_REPORT_REPLAY (FIX-M12) and ABRI_ERR_ROLLBACK (FIX-M9).
-    assert_eq!(surf.lines().filter(|l| l.starts_with("const ABRI_")).count(), 27);
+    assert_eq!(
+        surf.lines()
+            .filter(|l| l.starts_with("const ABRI_"))
+            .count(),
+        27
+    );
     assert!(surf.contains(
         "type abri_write_fn = Option<unsafe extern \"C\" fn(user: *mut std::ffi::c_void, \
          buf: *const u8, len: usize) -> c_int>"

@@ -217,12 +217,18 @@ impl Ledger {
     }
 
     /// Records a re-encryption: `old_id` becomes superseded and the new envelope is registered
-    /// with the old secrecy lifetime and the given profile.
+    /// with the given profile and a secrecy lifetime that carries the old absolute deadline
+    /// (`old.secret_until()`) forward unchanged. The ledger never records a shorter requirement
+    /// than it held before.
     ///
     /// # Errors
     ///
     /// Returns an error when the old envelope is unknown or not live, or the new one is
-    /// malformed or already registered.
+    /// malformed or already registered. Returns [`Error::InvalidArgument`] when the new
+    /// envelope is sealed at or after the old secrecy deadline: recording it would either
+    /// shrink the requirement to zero or need a deadline the old record never had. Re-encrypting
+    /// data whose obligation has already lapsed is therefore refused; register the new envelope
+    /// with [`Ledger::register`] and an explicit lifetime instead.
     pub fn record_reencrypt(
         &mut self,
         old_id: &[u8; 16],
@@ -238,7 +244,14 @@ impl Ledger {
             old.secret_until()
         };
         let (_, new_sealed_at, _, _) = summarize(new_record)?;
-        let new_id = self.register(new_record, profile, lifetime.saturating_sub(new_sealed_at))?;
+        if new_sealed_at >= lifetime {
+            return Err(Error::InvalidArgument(
+                "re-encryption after the secrecy deadline: the new record cannot outlast the \
+                 old requirement, and rewriting it to 'now' would launder the obligation",
+            ));
+        }
+        // Cannot underflow: new_sealed_at < lifetime is checked above.
+        let new_id = self.register(new_record, profile, lifetime - new_sealed_at)?;
         let old = self.entries.get_mut(old_id).ok_or(Error::UnknownEnvelope)?;
         old.status = Status::Superseded;
         old.successor = Some(new_id);

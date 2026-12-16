@@ -2412,7 +2412,10 @@ fn the_threshold_never_falls_below_the_floor() {
     issuers_in_force(&mut w, 1);
     let c = w.certified();
     assert_eq!(c.advisory_issuers_in_force().len(), 1);
-    assert!(c.advisory_threshold() >= 2, "a single issuer was the whole quorum");
+    assert!(
+        c.advisory_threshold() >= 2,
+        "a single issuer was the whole quorum"
+    );
     assert!(c.advisory_threshold() > c.advisory_issuers_in_force().len());
 }
 
@@ -2429,13 +2432,17 @@ fn an_escape_does_not_reset_the_quorum_to_one() {
     // Certify the escape before the new authority delegates (correct whether or not a
     // delegation is accepted in the same uncertified window as the escape).
     w.checkpoint();
-    w.delegate(DelegationKind::AdvisoryIssuer, &[0xA5; 8]).unwrap();
+    w.delegate(DelegationKind::AdvisoryIssuer, &[0xA5; 8])
+        .unwrap();
     for _ in 0..=w.st().reserve_delay {
         w.checkpoint();
     }
     let c = w.certified();
     assert_eq!(c.advisory_issuers_in_force().len(), 1);
-    assert!(c.advisory_threshold() >= 2, "one post-escape issuer was the whole quorum");
+    assert!(
+        c.advisory_threshold() >= 2,
+        "one post-escape issuer was the whole quorum"
+    );
     assert!(c.advisory_threshold() > c.advisory_issuers_in_force().len());
 }
 

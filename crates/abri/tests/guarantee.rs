@@ -338,3 +338,53 @@ fn public_key_only_is_reachable_in_exactly_one_combination() {
          first-contact intent and a short horizon"
     );
 }
+
+/// FIX-M17: a relay whose policy plans the record's intent at a lower profile than the inbound
+/// wrap must refuse the re-wrap instead of emitting a weaker hop. The same re-wrap under the
+/// sender's policy still succeeds, so the check is not a blanket refusal.
+#[test]
+fn a_hop_below_the_inbound_profile_is_refused() {
+    let sender = engine();
+    // The relay's local intent table assigns the "default" intent the Compact profile.
+    let mut relay_policy = default_policy(T0, DEFAULT_POLICY_VALIDITY_SECS);
+    relay_policy
+        .load_intents_toml("[[intent]]\nname='default'\nprofile='compact'\nsecrecy_days=30\n")
+        .unwrap();
+    let relay = Engine::with_policy(relay_policy).at(T0);
+
+    let mut switch = Identity::generate(b"m17-switch").unwrap();
+    let mut bank = Identity::generate(b"m17-bank").unwrap();
+    // Payer and bank share a pad secret, so a plain re-wrap can carry the data key mask.
+    let pad = abri::PadSecret::generate(3).unwrap();
+    bank.install_pad_secret(pad.clone()).unwrap();
+    let to_switch_secret = SecretStrand::generate().unwrap();
+    switch
+        .install_secret("payer", to_switch_secret.clone())
+        .unwrap();
+    let to_switch = bundle(&switch)
+        .with_secret(to_switch_secret)
+        .with_pad_secret(pad);
+    let to_bank_secret = SecretStrand::generate().unwrap();
+    bank.install_secret("switch", to_bank_secret.clone())
+        .unwrap();
+    let to_bank = bundle(&bank).with_secret(to_bank_secret);
+
+    let env = sender
+        .seal("default", std::slice::from_ref(&to_switch), b"m17")
+        .unwrap();
+    let expect = Expect::intent("default");
+
+    // Today the relay plans Compact for the next hop and emits it; after the fix it refuses.
+    assert!(matches!(
+        relay.rewrap(&switch, &env, &expect, std::slice::from_ref(&to_bank)),
+        Err(abri::Error::NotExpected(_))
+    ));
+
+    // Control: a relay on the sender's policy re-wraps at Default, and the bank opens it.
+    let hop = sender
+        .rewrap(&switch, &env, &expect, std::slice::from_ref(&to_bank))
+        .unwrap();
+    let opened = sender.open(&bank, &hop, &expect).unwrap();
+    assert_eq!(&*opened.plaintext, b"m17");
+    assert_eq!(opened.profile, Some(Profile::Default));
+}

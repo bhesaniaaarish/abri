@@ -122,11 +122,11 @@ Maintains a key store directory (the `FileKeyStore` of the library): `identities
 ```
 abri rewrap --id <switch.id> --intent <name> [--intent ...] --to <next peer> --in <file|->
             --out <file|-> [--signer <peer.pub> ...] [--authority-signer <key.apub> ...]
-            [--relationship <hex> ...] [--allow-first-contact] [--migrate] [--anchor <log>]
+            [--relationship <hex> ...] [--allow-first-contact] [--migrate] [--remask] [--anchor <log>]
             [--max-envelope-mib <n>]
 ```
 
-The payment switch unwraps only the data key (inside its own boundary), wraps it for the next hop and copies the header, the payload and any content signature byte for byte. The payload is never decrypted and the record identifier stays the same. The envelope must match the expectation as for `open`. Each new wrap uses the next peer's own relationship secret and epoch. Compromised strands are never opened, except with `--migrate`, which is reserved for the migration orchestrator. With `--anchor`, every next peer must be certified as a recipient bundle and its bundle fingerprint delegated with the scope `ABRI-SCOPE-REWRAP-v1`.
+The payment switch unwraps only the data key (inside its own boundary), wraps it for the next hop and copies the header, the payload and any content signature byte for byte. The payload is never decrypted and the record identifier stays the same. The envelope must match the expectation as for `open`. Each new wrap uses the next peer's own relationship secret and epoch. Compromised strands are never opened, except with `--migrate`, which is reserved for the migration orchestrator. Without `--remask` the data key stays masked and a record masked under a relationship pad is refused ("cannot be carried to another recipient"). `--remask` unmasks the data key under the pad base and masks it again for the next hop; the identity running it must hold the relationship or pad secret and becomes a reader of the payload. `--migrate` and `--remask` are independent: `--migrate` alone never unmasks. With `--anchor`, every next peer must be certified as a recipient bundle and its bundle fingerprint delegated with the scope `ABRI-SCOPE-REWRAP-v1`.
 
 ### inspect
 

@@ -38,7 +38,11 @@ fn workspace_lints(toml: &str) -> Vec<String> {
         }
         if let Some((name, _)) = line.split_once('=') {
             let name = name.trim().to_owned();
-            out.push(if t == "rust" { name } else { format!("{t}::{name}") });
+            out.push(if t == "rust" {
+                name
+            } else {
+                format!("{t}::{name}")
+            });
         }
     }
     out
@@ -67,7 +71,10 @@ fn abri_ffi_mirrors_every_workspace_lint_except_unsafe_code() {
                 .iter()
                 .any(|level| a.starts_with(&format!("#![{level}(")) && a.contains(lint.as_str()))
         });
-        assert!(set, "workspace lint `{lint}` is not set in abri-ffi/src/lib.rs");
+        assert!(
+            set,
+            "workspace lint `{lint}` is not set in abri-ffi/src/lib.rs"
+        );
     }
 }
 

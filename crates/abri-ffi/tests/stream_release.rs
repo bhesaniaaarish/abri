@@ -423,7 +423,11 @@ fn an_o_append_target_survives_a_failed_open() {
         .unwrap();
     assert!(status.success(), "child failed: {status:?}");
     let after = std::fs::read(dir.join("target")).unwrap();
-    assert_eq!(after.len(), PRE, "the target was not restored to its length at the call");
+    assert_eq!(
+        after.len(),
+        PRE,
+        "the target was not restored to its length at the call"
+    );
     assert_eq!(after, pre, "pre-existing bytes were lost");
     // SAFETY: handles from the library.
     unsafe {
