@@ -17,6 +17,12 @@ on:
     - cron: "41 3 * * 1"
   workflow_dispatch:
 
+
+# A newer push to the same ref supersedes an older run; the long Miri job otherwise piles up.
+concurrency:
+  group: assurance-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
