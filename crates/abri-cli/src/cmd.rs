@@ -216,6 +216,35 @@ fn engine_for(anchor: Option<&(String, AnchorPin)>, max_envelope: usize) -> CliR
     }
 }
 
+/// Reads `--replay-store <file>` and `--create-replay-store`: the durable record replay store
+/// that a single-use intent needs. Without one, a record identifier is remembered only for the
+/// life of the process and the same record opens again under a new invocation. A store file
+/// that does not exist is refused unless `--create-replay-store` is given, so a mistyped or
+/// deleted store never starts empty without the operator asking for it.
+fn replay_store_arg(
+    p: &mut Parsed,
+) -> CliResult<Option<std::sync::Arc<dyn abri::RecordReplayStore>>> {
+    let create = p.flag("create-replay-store");
+    match p.opt("replay-store")? {
+        None if create => Err(usage("--create-replay-store needs --replay-store <file>")),
+        None => Ok(None),
+        Some(path) => {
+            if !create && !std::path::Path::new(&path).exists() {
+                return Err(usage(format!(
+                    "replay store {path} does not exist; give --create-replay-store to start a \
+                     new one (a new store forgets every record opened before)"
+                )));
+            }
+            // Open the store before any key work: a store that cannot be read stops the open;
+            // it is never downgraded to a per-process store.
+            let store = abri::FileRecordReplayStore::open(&path)
+                .map_err(|e| crypto("replay store", e))?;
+            let store: std::sync::Arc<dyn abri::RecordReplayStore> = std::sync::Arc::new(store);
+            Ok(Some(store))
+        }
+    }
+}
+
 /// Reads `--max-envelope-mib <n>`: the largest envelope, in MiB, that the command seals, opens
 /// or re-wraps (default 64). The same limit applies to sealing, so what `seal` writes, `open`
 /// accepts with the same flag.
@@ -718,9 +747,29 @@ pub fn open(mut p: Parsed) -> CliResult {
     let anchor = anchor_args(&mut p)?;
     let max = max_envelope(&mut p)?;
     let max_stream = max_stream(&mut p)?;
+    let replay = replay_store_arg(&mut p)?;
     let expect = expectation(&mut p)?;
     p.done()?;
     let engine = engine_for(anchor.as_ref(), max)?;
+    let durable = replay.is_some();
+    let engine = match replay {
+        Some(s) => engine.with_record_replay_store(s),
+        None => engine,
+    };
+    // A single-use intent is only single-use if its identifiers outlive the process. Refuse
+    // before any input is read rather than fall back to the in-memory store.
+    if !durable
+        && expect
+            .intent_names()
+            .iter()
+            .filter_map(|n| engine.intent(n))
+            .any(|i| i.single_use)
+    {
+        return Err(usage(
+            "open refused: a single-use intent needs --replay-store <file>; without a durable \
+             store the same record would open again in a new process",
+        ));
+    }
     engine.set_max_stream_len(max_stream);
     // A byte envelope in a file keeps the size check before any read; everything else (a
     // streamed envelope, or standard input) goes through the streaming open, which also accepts

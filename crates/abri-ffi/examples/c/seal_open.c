@@ -195,11 +195,16 @@ static int signed_round_trip(const abri_engine *engine)
     return 0;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     abri_engine *engine = NULL;
+    if (argc != 2) {
+        fprintf(stderr, "usage: seal_open <record replay store file>\n");
+        return 2;
+    }
     printf("abri %s\n", abri_version());
-    CHECK(abri_engine_new(&engine));
+    /* payment-otp is single-use: its records open only on an engine with a durable store. */
+    CHECK(abri_engine_new_with_record_store(argv[1], 0, &engine));
     if (round_trip(engine, ABRI_PROFILE_COMPACT, "compact", "beneficiary-bank", 0) != 0) {
         return 1;
     }

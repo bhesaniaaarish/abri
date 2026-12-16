@@ -82,6 +82,10 @@ trust anchor (a certified key event log file, magic ABRIKEL1)
   (default 86400) and --anchor-min-delay <s> (smallest D * P, default 3600)
 records (every envelope command takes --max-envelope-mib <n>, default 64: the limit applies to
         sealing and to opening, so raise it on both sides to handle larger data)
+        a single-use intent (payment-otp) opens only with --replay-store <file>: the store
+        makes a record open at most once across processes and restarts (keep it on a local
+        file system with its <file>.lock sidecar, and back it up with the identity); a store
+        that does not exist yet needs --create-replay-store
   seal --to <peer> [--to ...] --intent <name> --in <file|-> --out <file|-> [--aad <text>]
        [--sign <sender.id> | --sign-authority <key.ak>] [--anchor <log>]
        [--max-envelope-mib <n>] [--stream] [--max-stream-gib <n>]
@@ -96,7 +100,7 @@ records (every envelope command takes --max-envelope-mib <n>, default 64: the li
        [--max-stream-gib <n>] --intent <name> [--intent ...] --in <file|-> --out <file|-> [--aad <text>]
        [--signer <peer.pub> ...] [--authority-signer <key.apub> ...]
        [--relationship <hex> ...] [--allow-first-contact] [--anchor <log>]
-       [--max-envelope-mib <n>]
+       [--max-envelope-mib <n>] [--replay-store <file> [--create-replay-store]]
                                    open only the expected intents (and signers, or the
                                    pairwise path of the named relationships); nothing is
                                    released before the whole envelope is verified: --out <file>
@@ -157,7 +161,7 @@ fn run(args: &[String]) -> CliResult {
         "anchor" => cmd::anchor(rest),
         "seal" => cmd::seal(Parsed::parse(&rest, &["stream"])?),
         "keystore" => cmd::keystore(rest),
-        "open" => cmd::open(Parsed::parse(&rest, &["allow-first-contact"])?),
+        "open" => cmd::open(Parsed::parse(&rest, &["allow-first-contact", "create-replay-store"])?),
         "rewrap" => cmd::rewrap(Parsed::parse(&rest, &["allow-first-contact", "migrate"])?),
         "inspect" => cmd::inspect_cmd(Parsed::parse(&rest, &[])?),
         "sign" => cmd::sign(Parsed::parse(&rest, &[])?),

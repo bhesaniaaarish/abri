@@ -217,8 +217,10 @@ fn copy_text(dst: &mut [c_char; ABRI_OPENED_TEXT_LEN], s: &str) {
 
 /// Opaque identity (secret keys).
 pub struct abri_identity(Identity);
-/// Opaque engine (policy and clock).
-pub struct abri_engine(Engine);
+/// Opaque engine (policy and clock). The flag is true when the engine was made with a durable
+/// record replay store (`abri_engine_new_with_record_store`); without one, single-use intents
+/// are refused on every record-open entry point.
+pub struct abri_engine(Engine, bool);
 /// Opaque password store (Argon2id with an unsealed pepper).
 pub struct abri_password_store(PasswordStore);
 
@@ -249,6 +251,7 @@ fn map_error(e: abri::Error) -> Fail {
         | abri::Error::ProfileMismatch
         | abri::Error::Handshake(_) => ABRI_ERR_CRYPTO,
         abri::Error::Policy(_)
+        | abri::Error::Replayed
         | abri::Error::RelationshipExists
         | abri::Error::NoEngine(_)
         | abri::Error::Anchor(_)
@@ -449,6 +452,27 @@ fn expectation(intents: &str, flags: c_int) -> Result<Expect, Fail> {
         ));
     }
     Ok(Expect::intents(&names).allow_first_contact(flags & ABRI_OPEN_ALLOW_FIRST_CONTACT != 0))
+}
+
+/// Builds the expectation of a record open and refuses a single-use expected intent unless the
+/// engine has a durable record replay store: with the default in-memory store the same record
+/// would open again in the next process.
+fn open_expectation(engine: &abri_engine, intents: &str, flags: c_int) -> Result<Expect, Fail> {
+    let expect = expectation(intents, flags)?;
+    if !engine.1
+        && expect
+            .intent_names()
+            .iter()
+            .filter_map(|n| engine.0.intent(n))
+            .any(|i| i.single_use)
+    {
+        return Err(fail(
+            ABRI_ERR_POLICY,
+            "open refused: a single-use intent needs an engine made by \
+             abri_engine_new_with_record_store",
+        ));
+    }
+    Ok(expect)
 }
 
 unsafe fn load_peers(peers: *const abri_slice, count: usize) -> Result<Vec<PeerBundle>, Fail> {
@@ -776,7 +800,7 @@ pub unsafe extern "C" fn abri_engine_new(out: *mut *mut abri_engine) -> c_int {
     guard(|| {
         // SAFETY: see abri.h.
         unsafe { reset_handle(out) }?;
-        new_handle(out, abri_engine(Engine::new()))
+        new_handle(out, abri_engine(Engine::new(), false))
     })
 }
 
@@ -806,7 +830,35 @@ pub unsafe extern "C" fn abri_engine_new_with_validity(
         } else {
             Engine::new().with_policy_validity(validity_secs)
         };
-        new_handle(out, abri_engine(engine))
+        new_handle(out, abri_engine(engine, false))
+    })
+}
+
+/// Creates an engine like [`abri_engine_new_with_validity`] whose record replay store is the
+/// file at `path` (a NUL-terminated UTF-8 path; created on the first commit, with a `.lock`
+/// sidecar beside it). Records of single-use intents open at most once across every engine,
+/// process and restart that uses the same file. Only engines made here open single-use intents.
+#[no_mangle]
+pub unsafe extern "C" fn abri_engine_new_with_record_store(
+    path: *const c_char,
+    validity_secs: u64,
+    out: *mut *mut abri_engine,
+) -> c_int {
+    guard(|| {
+        // SAFETY: see abri.h.
+        unsafe { reset_handle(out) }?;
+        let path = unsafe { text(path, "record store path") }?;
+        let store = abri::FileRecordReplayStore::open(path).map_err(map_error)?;
+        let store: std::sync::Arc<dyn abri::RecordReplayStore> = std::sync::Arc::new(store);
+        let engine = if validity_secs == 0 {
+            Engine::new()
+        } else {
+            Engine::new().with_policy_validity(validity_secs)
+        };
+        new_handle(
+            out,
+            abri_engine(engine.with_record_replay_store(store), true),
+        )
     })
 }
 
@@ -1221,7 +1273,7 @@ pub unsafe extern "C" fn abri_open(
         check_envelope_len(engine, env.len())?;
         let aad = unsafe { bytes(aad, aad_len, true, "aad") }?;
         let intents = unsafe { text(intents, "intents") }?;
-        let expect = expectation(intents, flags)?;
+        let expect = open_expectation(engine, intents, flags)?;
         let opened = engine
             .0
             .open_with(&id.0, env, aad, &expect)
@@ -1257,7 +1309,7 @@ pub unsafe extern "C" fn abri_open_ex(
         check_envelope_len(engine, env.len())?;
         let aad = unsafe { bytes(aad, aad_len, true, "aad") }?;
         let intents = unsafe { text(intents, "intents") }?;
-        let expect = expectation(intents, flags)?;
+        let expect = open_expectation(engine, intents, flags)?;
         let o = engine
             .0
             .open_with(&id.0, env, aad, &expect)
@@ -1388,7 +1440,7 @@ fn open_buffered(
     opened: &mut abri_opened,
     plaintext_len: *mut u64,
 ) -> Result<(), Fail> {
-    let expect = expectation(intents, flags)?;
+    let expect = open_expectation(engine, intents, flags)?;
     let mut sink = abri::MemorySink::new(engine.0.max_envelope_len());
     let o = engine
         .0
@@ -1496,7 +1548,7 @@ pub unsafe extern "C" fn abri_open_stream_to_path(
         let path = unsafe { text(path, "path") }?;
         let f = read.ok_or_else(|| fail(ABRI_ERR_NULL, "read: null callback"))?;
         let reader = CbReader { f, user: read_user };
-        let expect = expectation(intents, flags)?;
+        let expect = open_expectation(engine, intents, flags)?;
         os::install_linker();
         let o = engine
             .0
@@ -1593,7 +1645,7 @@ pub unsafe extern "C" fn abri_open_fd(
         let intents = unsafe { text(intents, "intents") }?;
         let input = unsafe { borrow_fd(in_fd, "in_fd") }?;
         let output = unsafe { borrow_fd(out_fd, "out_fd") }?;
-        let expect = expectation(intents, flags)?;
+        let expect = open_expectation(engine, intents, flags)?;
         let seekable =
             input.metadata().is_ok_and(|m| m.is_file()) && (&*input).stream_position().is_ok();
         let out_start = output
@@ -1833,7 +1885,7 @@ fn open_signed_inner(
     signers: &[SignerArg],
 ) -> Result<(Opened, [u8; 64]), Fail> {
     {
-        let mut expect = expectation(intents, flags)?;
+        let mut expect = open_expectation(engine, intents, flags)?;
         let bundles: Vec<PeerBundle> = signers
             .iter()
             .filter_map(|s| match s {

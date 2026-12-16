@@ -1928,3 +1928,56 @@ fn file_descriptor_streams_round_trip() {
     unsafe { abri_identity_free(id) };
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn engine_with_store(path: &std::path::Path) -> *mut abri_engine {
+    let p = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+    let mut e = ptr::null_mut();
+    // SAFETY: valid NUL-terminated path and out pointer.
+    let rc = unsafe { abri_engine_new_with_record_store(p.as_ptr(), 0, &mut e) };
+    assert_eq!(rc, ABRI_OK, "{}", msg());
+    e
+}
+
+#[test]
+fn c_api_single_use_needs_a_durable_store_and_opens_once_across_engines() {
+    let dir = std::env::temp_dir().join(format!("abri-ffi-h1-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = dir.join("replay.store");
+
+    let plain = engine();
+    let (bank, peer) = linked(b"bank");
+    let payer = identity(ABRI_PROFILE_COMPACT, b"payer");
+    let payer_bundle = public(payer);
+    let (rc, env) = seal_signed(plain, payer, &peer, "payment-otp", b"492817");
+    assert_eq!(rc, ABRI_OK, "{}", msg());
+
+    // 1. An engine without a durable store refuses a single-use intent and releases nothing.
+    let (rc, pt, _) = open_signed(plain, bank, &env, "payment-otp", &[&payer_bundle]);
+    assert_eq!(rc, ABRI_ERR_POLICY, "a single-use record opened on an in-memory store");
+    assert!(pt.is_empty());
+
+    // 2. The first engine on the store opens it once.
+    let first = engine_with_store(&store);
+    let (rc, pt, _) = open_signed(first, bank, &env, "payment-otp", &[&payer_bundle]);
+    assert_eq!(rc, ABRI_OK, "{}", msg());
+    assert_eq!(pt, b"492817");
+
+    // 3. A second engine on the same file (as a restarted or parallel worker) refuses it.
+    let second = engine_with_store(&store);
+    let (rc, pt, _) = open_signed(second, bank, &env, "payment-otp", &[&payer_bundle]);
+    // The library reports a refused replay as a failed open on this path; FIX-M12 adds a
+    // distinct opt-in status.
+    assert_ne!(rc, ABRI_OK, "the record opened twice across engines");
+    assert!(pt.is_empty());
+
+    // SAFETY: handles from this test, freed once.
+    unsafe {
+        abri_engine_free(first);
+        abri_engine_free(second);
+        abri_engine_free(plain);
+        abri_identity_free(bank);
+        abri_identity_free(payer);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

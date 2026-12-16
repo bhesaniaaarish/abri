@@ -108,8 +108,13 @@ fn c_example_seals_and_opens() {
         "cc failed: {}",
         String::from_utf8_lossy(&compile.stderr)
     );
-    let run = Command::new(&out).output().unwrap();
+    let store = std::env::temp_dir().join(format!("abri-seal-open-{}.replay", std::process::id()));
+    let mut store_lock = store.clone().into_os_string();
+    store_lock.push(".lock");
+    let run = Command::new(&out).arg(&store).output().unwrap();
     let _ = std::fs::remove_file(&out);
+    let _ = std::fs::remove_file(&store);
+    let _ = std::fs::remove_file(&store_lock);
     let text = String::from_utf8_lossy(&run.stdout);
     assert!(
         run.status.success(),

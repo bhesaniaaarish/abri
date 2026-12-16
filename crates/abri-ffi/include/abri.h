@@ -308,6 +308,17 @@ int abri_engine_new(abri_engine **out);
 int abri_engine_new_with_validity(uint64_t validity_secs, abri_engine **out);
 
 /**
+ * Like abri_engine_new_with_validity, with a durable record replay store in the file at path (a
+ * NUL-terminated UTF-8 path, created on the first commit, with a path.lock sidecar beside it).
+ * Records of single-use intents (payment-otp) open at most once across every engine, process and
+ * restart that uses the same file. The record open functions refuse a single-use intent
+ * (ABRI_ERR_POLICY) on an engine made by abri_engine_new or abri_engine_new_with_validity.
+ * Keep the file on a local file system.
+ */
+int abri_engine_new_with_record_store(const char *path, uint64_t validity_secs,
+                                      abri_engine **out);
+
+/**
  * Renews the policy now (validity restarts at the current time). Engines made by
  * abri_engine_new and abri_engine_new_with_validity already renew themselves; call this from a
  * timer only to restart the period at a known time. Safe while other threads use the engine.
