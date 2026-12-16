@@ -11,7 +11,21 @@ use abri_envelope::{
 };
 use abri_ops::*;
 use abri_sig::{ComponentScheme, MlDsa, MlDsaEngine, MlDsaLevel};
+use abri_policy::Intent;
 use abri_strands::testing::TestStrand;
+
+/// The policy intent of the records that `params` seals (`storage-record`, not single-use).
+fn storage_intent() -> Intent {
+    Intent {
+        name: "storage-record".to_string(),
+        profile: abri_policy::Profile::Default,
+        secrecy_secs: 10 * 365 * 86_400,
+        strict: true,
+        first_contact: false,
+        signed: false,
+        single_use: false,
+    }
+}
 
 struct Party {
     strands: Vec<TestStrand>,
@@ -581,6 +595,7 @@ fn reencrypt_changes_data_key_and_body() {
             strands: &eb,
         }],
         &AllowAll,
+        &storage_intent(),
     )
     .unwrap();
     assert_ne!(r.old_id, r.new_id);
@@ -882,6 +897,7 @@ fn census_follows_rewrap_and_reencrypt() {
             strands: &ec,
         }],
         &AllowAll,
+        &storage_intent(),
     )
     .unwrap();
     let new_id = ledger
@@ -1273,4 +1289,86 @@ fn destroy_zeroes_private_keys_and_keeps_the_fingerprint() {
     // A destroyed key set cannot be shredded again.
     let mut ledger = Ledger::new();
     assert!(shred(keys, &mut ledger, 1, 0).is_err());
+}
+
+#[test]
+fn reencrypt_refuses_a_single_use_intent() {
+    let alice = Party::new(&COMPACT);
+    let bob = Party::new(&WIDE);
+    let secret = KeyPair::random().unwrap();
+    let pt = plaintext(40);
+    // A record of a single-use class. At envelope level under `AllowAll` the intent is a string,
+    // so it seals without the preset's signer rule.
+    let ea = alice.enc();
+    let old = seal(
+        &pt,
+        &SealParams {
+            intent: "payment-otp",
+            ..params(1)
+        },
+        &[Recipient {
+            id: b"alice",
+            secret: Some(sref(&secret)),
+            strands: &ea,
+        }],
+        &AllowAll,
+    )
+    .unwrap();
+    let otp = Intent {
+        name: "payment-otp".to_string(),
+        profile: abri_policy::Profile::Compact,
+        secrecy_secs: 86_400,
+        strict: true,
+        first_contact: false,
+        signed: true,
+        single_use: true,
+    };
+    let da = alice.dec();
+    let me = OpenRecipient {
+        id: b"alice",
+        secret: Some(os(&secret)),
+        strands: &da,
+    };
+    let eb = bob.enc();
+    let to_bob = [Recipient {
+        id: b"bob",
+        secret: None,
+        strands: &eb,
+    }];
+
+    // 1. Re-encrypting a single-use record is refused and names rewrap.
+    let err = reencrypt(&old, b"ctx", &me, 2, &params(2), &to_bob, &AllowAll, &otp).unwrap_err();
+    match err {
+        Error::InvalidArgument(m) => assert!(m.contains("rewrap"), "{m}"),
+        other => panic!("expected InvalidArgument, got {other:?}"),
+    }
+
+    // 2. Naming a different, non-single-use intent for the same record is refused too.
+    let err =
+        reencrypt(&old, b"ctx", &me, 2, &params(2), &to_bob, &AllowAll, &storage_intent())
+            .unwrap_err();
+    assert!(matches!(err, Error::InvalidArgument(_)), "{err:?}");
+
+    // 3. The re-wrap path moves the same record and keeps its identifier. The record carries
+    //    the alice relationship pad, so the owner's re-wrap (`rewrap_remask`, the variant that
+    //    `rewrap_keeps_plaintext_and_changes_only_wraps` uses for a `seal_to` record) masks the
+    //    key again for a new bob relationship. Plain `rewrap` keeps the header the same way.
+    let new_secret = KeyPair::random().unwrap();
+    let r = rewrap_remask(
+        &old,
+        &me,
+        &[Recipient {
+            id: b"bob",
+            secret: Some(sref(&new_secret)),
+            strands: &eb,
+        }],
+        3,
+        &AllowAll,
+    )
+    .unwrap();
+    assert_eq!(r.old_id, r.new_id);
+    assert_eq!(
+        &*open_as(&r.record, b"ctx", b"bob", Some(&new_secret), &bob).unwrap(),
+        &pt[..]
+    );
 }

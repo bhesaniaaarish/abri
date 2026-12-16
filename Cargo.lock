@@ -114,6 +114,7 @@ version = "0.1.3"
 dependencies = [
  "abri-core",
  "abri-envelope",
+ "abri-policy",
  "abri-sig",
  "abri-strands",
  "thiserror",

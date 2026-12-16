@@ -13,7 +13,10 @@
 //!   beneficiary bank. The data key never leaves the call, and the payload stays encrypted.
 //! * [`reencrypt`] is the re-key path: it opens the record and seals the plaintext again under a
 //!   fresh data key and record identifier, which is needed when the data key itself may have
-//!   leaked or when the cascade parameters change.
+//!   leaked or when the cascade parameters change. Because the identifier changes, a receiver's
+//!   record replay store cannot link the new record to the old one, so re-encryption cannot keep
+//!   the single-use property: [`reencrypt`] refuses a record whose intent is single-use. Relay a
+//!   single-use record with [`rewrap`] or [`HopRewrapper`], which keep the identifier.
 //!
 //! The record format and its parsing live only in `abri_envelope::record`; this module calls
 //! [`abri_envelope::parse`] once per record and [`abri_envelope::ParsedRecord::rewrap`], so the
@@ -140,9 +143,22 @@ impl<'a> HopRewrapper<'a> {
 /// Re-keys a record: opens it and seals the plaintext again under a fresh data key pair and a
 /// fresh record identifier. `old_aad` opens the old record; `params.aad` seals the new one.
 ///
+/// `old_intent` is the policy intent of the record being re-keyed. Its name must equal the
+/// intent in the record header, and a single-use intent is refused: the new record carries a
+/// fresh identifier, so no receiver's record replay store can recognise it as the same record,
+/// and re-encryption would turn one single-use record into any number of fresh ones. Use
+/// [`rewrap`] (or [`HopRewrapper`]) to move a single-use record; it keeps the identifier.
+///
+/// The check is a guard against mistakes, not an enforcement boundary: the caller supplies the
+/// intent, and a caller that calls `abri_envelope::open` and `abri_envelope::seal` directly is
+/// not checked.
+///
 /// # Errors
 ///
-/// Returns an error when opening or sealing fails.
+/// Returns [`Error::InvalidArgument`] when `old_intent` does not name the record's intent or is
+/// single-use, and an error when opening or sealing fails. The intent checks run before any key
+/// operation, so a refused record is never decrypted.
+#[allow(clippy::too_many_arguments)]
 pub fn reencrypt(
     record: &[u8],
     old_aad: &[u8],
@@ -151,8 +167,19 @@ pub fn reencrypt(
     params: &SealParams<'_>,
     recipients: &[Recipient<'_>],
     policy: &dyn PolicyView,
+    old_intent: &abri_policy::Intent,
 ) -> Result<Rewrapped> {
     let old = inspect(record)?;
+    if old_intent.name != old.intent {
+        return Err(Error::InvalidArgument(
+            "the intent supplied does not match the intent in the record header",
+        ));
+    }
+    if old_intent.single_use {
+        return Err(Error::InvalidArgument(
+            "re-encryption cannot keep single-use: it mints a new record identifier; use rewrap, which keeps the identifier",
+        ));
+    }
     let plaintext = open(record, old_aad, me, now, policy)?;
     let new_record = seal(&plaintext, params, recipients, policy)?;
     let new = inspect(&new_record)?;

@@ -175,6 +175,12 @@ fn rewrap_fixture() -> Result<Fixture, String> {
     let rewrapped = abri::ops::rewrap_remask(&old, &me, &[new_recipient(true)], NOW, &AllowAll)
         .map_err(|x| format!("rewrap_remask: {x}"))?
         .record;
+    // `seal_for` seals with `params`, whose intent is `payment-notice` (rig.rs:201), which is
+    // not single-use, so the re-encryption guard lets it through.
+    let notice = abri::all_intents()
+        .into_iter()
+        .find(|i| i.name == "payment-notice")
+        .ok_or_else(|| "payment-notice intent missing".to_string())?;
     let reenc = abri::ops::reencrypt(
         &old,
         AAD,
@@ -186,6 +192,7 @@ fn rewrap_fixture() -> Result<Fixture, String> {
         },
         &[new_recipient(true)],
         &AllowAll,
+        &notice,
     )
     .map_err(|x| format!("reencrypt: {x}"))?
     .record;
