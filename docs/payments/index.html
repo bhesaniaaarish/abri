@@ -379,13 +379,13 @@ footer{padding:50px 0 70px;color:var(--faint);font-size:14px;border-top:1px soli
     <div class="glass pad"><h3><span class="gem c2">2</span>Newer sequence</h3><p>An old notice cannot be replayed to roll a participant back.</p></div>
     <div class="glass pad"><h3><span class="gem c1">3</span>Never restores</h3><p>A notice that drops a primitive named before is refused. The list only grows.</p></div>
     <div class="glass pad"><h3><span class="gem c4">4</span>Never retires the root suite</h3><p>Such a notice is refused; the operator rotates the root first.</p></div>
-    <div class="glass pad"><h3><span class="gem c6">5</span>Fails closed</h3><p>If no configured profile survives, the participant refuses to operate and says so.</p></div>
+    <div class="glass pad"><h3><span class="gem c6">5</span>Fails closed</h3><p>If no configured profile survives, the participant refuses to operate and says so. The notice is still recorded; it is never ignored.</p></div>
   </div>
 </section>
 
 <section id="breakday">
   <div class="sec-head"><div class="num">09 · BREAK DAY</div><h2>The day an algorithm breaks</h2>
-  <p>Suppose ML-KEM-768 is weakened. Detection and the decision to sign need people; everything after the signature is automatic and needs no redeploy.</p></div>
+  <p>Suppose ML-KEM-768 is weakened. Detection and the decision to sign need people; everything after the signature is automatic and needs no redeploy. A notice takes effect at its signed effective time: a time in the past means at once, a future time schedules a cutover that every participant reports as pending.</p></div>
   <div class="glass diagram">
 <svg viewBox="0 0 1100 200" role="img" aria-label="Break day timeline">
   <line x1="60" y1="100" x2="1040" y2="100" stroke="#33477a" stroke-width="4"/>
@@ -474,11 +474,12 @@ root ─cert(Sdk or Switch)─▶ hop key ─▶ content digest and wrap</pre></
       <li><b>Content integrity</b> from GCM with the header as associated data plus the key commitment</li>
       <li><b>Wrap binding</b> from the hop signature and the context in the key encryption key</li>
       <li><b>Token provenance</b> through root, issuer certificate, delegation and token</li>
-      <li><b>Once-only</b> acceptance per hop, durable across crashes</li></ul></div>
+      <li><b>Once-only</b> acceptance per hop, durable across crashes; a full store refuses before recording, so no message is lost</li></ul></div>
     <div class="glass pad callout red"><h3>Limits</h3><ul class="clean">
       <li>The switch learns the data key in every mode and the content when it inspects or translates</li>
       <li>One switch hop per message; one recipient per envelope</li>
       <li>Tokens are checked against each checker's clock, so they must stay valid until arrival</li>
+      <li>Tokens are authenticated but not single-use; a spend-once scheme keeps its own register</li>
       <li>Clocks belong to the caller; the default skew is 300 seconds</li>
       <li>Keys are passed as values; production keys belong in hardware or a key store</li>
       <li>Version 0.1.0 has had no external audit; the FIPS module is validated, this crate is not</li></ul></div>
@@ -554,14 +555,14 @@ cargo bench --offline --bench throughput</pre>
 <span class="k">let</span> opened = party_b.<span class="f">open</span>(&amp;out.envelope, now)?;     <span class="c">// act only after Ok</span>
 
 <span class="c">// Break day, at every participant</span>
-participant.policy.<span class="f">apply</span>(&amp;anchor, &amp;<span class="t">BreakNotice</span>::<span class="f">from_bytes</span>(&amp;notice)?)?;</pre>
+participant.policy.<span class="f">apply</span>(&amp;anchor, &amp;<span class="t">BreakNotice</span>::<span class="f">from_bytes</span>(&amp;notice)?, now)?;   <span class="c">// in force from its effective time</span></pre>
   <div style="height:16px"></div>
   <div class="grid g4">
     <div class="glass pad"><h3>1. Check the module</h3><p><code>Runtime::new(Mode::RequireFips)</code> is the first line of <code>main</code>.</p></div>
     <div class="glass pad"><h3>2. Choose profiles</h3><p>Primary plus a fallback that shares no asymmetric primitive with it. Approved-only: keep <code>nist_approved()</code> profiles.</p></div>
     <div class="glass pad"><h3>3. Onboard</h3><p>Generate keys locally, send public halves to the operator, bind the returned certificates with <code>Credential::new</code>.</p></div>
     <div class="glass pad"><h3>4. Distribute trust</h3><p>Pin the root key; apply each revocation list and break notice; persist the last sequence numbers.</p></div>
-    <div class="glass pad"><h3>5. Replay store</h3><p><code>FileReplay</code> with a MAC key from a key store; record <code>head()</code> in monitoring to catch rollback.</p></div>
+    <div class="glass pad"><h3>5. Replay store</h3><p><code>FileReplay</code> with a MAC key from a key store. It holds an OS lock released on any crash and writes 0600 files; record <code>head()</code> in monitoring to catch rollback.</p></div>
     <div class="glass pad"><h3>6. Keys</h3><p>Hold secret keys in hardware or a key store; the sandbox network is for tests and demos only.</p></div>
     <div class="glass pad"><h3>7. Rehearse</h3><p>Run a break notice and a revocation in staging before you need one.</p></div>
     <div class="glass pad"><h3>8. Measure</h3><p>Run the benchmark on the target hardware and size switch capacity from it.</p></div>

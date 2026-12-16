@@ -463,18 +463,26 @@ set of broken primitives, signed by the root. On a notice, a party:</p>
 an earlier notice named;</li>
 <li>refuses it if it breaks the root suite itself (the root must rotate
 first);</li>
-<li>switches its sealing profile to the first profile with no broken
-primitive, or failing that the first whose suites each keep one intact
-component.</li>
+<li>records it; from the notice's effective time on, it seals with the
+first profile with no broken primitive, or failing that the first whose
+suites each keep one intact component, and refuses retired suites
+everywhere. A notice with an effective time in the past takes effect at
+once; one in the future schedules a cutover, which
+<code>AlgorithmPolicy::pending</code> reports;</li>
+<li>if no configured profile stays secure at that time, stops operating
+rather than use a broken one.</li>
 </ol>
 <p>Inbound messages are accepted while each of their suites keeps one
 intact component, since that is the guarantee a hybrid gives. Senders
 and recipients choose a profile jointly: the sender picks the first
 profile for which it holds a signing credential and the next hop holds a
 key establishment certificate. A sender cannot force a weaker suite on a
-receiver, because a receiver refuses suites outside its own configured
-profiles for the sender and hop signatures and for key
-establishment.</p>
+receiver, because a receiver refuses a key establishment suite or sender
+signature suite that appears in none of its configured profiles. The two
+are checked separately, not as a pair: in route mode the switch chooses
+the key establishment suite on the second hop while the sender signature
+was chosen on the first. Hop, author, token and token issuer signatures
+must be secure.</p>
 <p>The root key itself should use a composite suite (ML-DSA-87 with
 ECDSA P-384), so a single algorithm break cannot be used to forge a
 notice.</p>
@@ -518,6 +526,14 @@ at open.</li>
 <li>One recipient per wrap. Multicast is several envelopes.</li>
 <li>Tokens are checked against the clock of each party that checks them,
 so a token must stay valid until the message reaches party B.</li>
+<li>Tokens are authenticated but not single-use: the crate does not
+record token identifiers, so the same token can ride in several
+messages. A scheme in which a token is spent (a voucher redeemed once)
+keeps its own spent-token register at the issuer or at party B.</li>
+<li>A participant keeps working without a call to
+<code>Runtime::new</code>, but in a build with the <code>fips</code>
+feature <code>Participant::new</code> itself refuses to construct
+anything unless the module is in FIPS mode.</li>
 <li>The time source is the caller's. A party with a wrong clock refuses
 valid messages or accepts expired ones within its skew.</li>
 <li>The sandbox generates keys in memory. Production keys belong in
