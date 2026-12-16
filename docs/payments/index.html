@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>abri-payments-modular white paper</title>
+<meta name="claude:search" content="A long, dark glass-styled illustrated white paper for an open-source Rust crate that carries payment messages from a sender through a central switch to a receiver with post-quantum cryptography. It covers design principles, the message flow, switch modes, envelope layout, every algorithm suite and profile, algorithm policy and break-day fallback, trust model, security limits, benchmarks, developer steps and error handling. A technical whitepaper-style landing page.">
+<meta name="description" content="How abri-payments-modular works: party A, the central switch, party B and token issuers, one source of trust, every NIST-approved post-quantum suite in AWS-LC FIPS, algorithm policy and automatic fallback.">
+<meta name="author" content="Aarish Bhesania">
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Aarish Bhesania -->
+<style>
+:root{
+  --bg0:#050a18;--bg1:#0a1430;--ink:#f3f6fc;--body:#d3dcec;--muted:#9fb0cd;--faint:#6f82a6;
+  --glass:rgba(20,34,72,.62);--glass2:rgba(14,24,54,.78);--rim:rgba(255,255,255,.14);--rim2:rgba(255,255,255,.06);
+  --cyan:#5fd4f5;--blue:#6f9bff;--violet:#a58bff;--gold:#f2c35a;--green:#3fd08a;--red:#ff6b7a;--amber:#ffa857;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --r:18px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;background:#03060f}
+body{margin:0;font-family:var(--sans);color:var(--body);line-height:1.62;font-size:16.5px;
+  background:radial-gradient(1200px 700px at 85% -10%,rgba(95,212,245,.18),transparent 60%),
+             radial-gradient(900px 600px at -10% 20%,rgba(165,139,255,.16),transparent 60%),
+             radial-gradient(900px 700px at 60% 110%,rgba(63,208,138,.10),transparent 60%),
+             linear-gradient(180deg,var(--bg1),var(--bg0) 1200px,#03060f);background-color:#03060f;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;
+  background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1.2px);background-size:26px 26px;
+  mask-image:linear-gradient(180deg,rgba(0,0,0,.7),transparent 70%)}
+a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px;position:relative}
+nav.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
+  background:rgba(5,10,24,.72);border-bottom:1px solid var(--rim2)}
+nav.top .wrap{display:flex;gap:18px;align-items:center;height:56px;overflow-x:auto;white-space:nowrap}
+nav.top b{color:var(--ink);letter-spacing:.2px;margin-right:8px}
+nav.top a{color:var(--muted);font-size:14px}nav.top a:hover{color:var(--ink);text-decoration:none}
+header.hero{padding:84px 0 40px}
+.kicker{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:var(--cyan);
+  padding:6px 12px;border:1px solid rgba(95,212,245,.35);border-radius:999px;background:rgba(95,212,245,.08)}
+.kicker i{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+h1{font-size:clamp(34px,5.4vw,62px);line-height:1.06;color:var(--ink);margin:18px 0 14px;letter-spacing:-1px}
+h1 span{background:linear-gradient(90deg,var(--cyan),var(--blue) 45%,var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:clamp(17px,2vw,21px);color:var(--body);max-width:860px}
+h2{font-size:clamp(26px,3.2vw,36px);color:var(--ink);margin:0 0 6px;letter-spacing:-.4px}
+h3{color:var(--ink);font-size:19px;margin:0 0 8px}
+section{padding:46px 0}
+.sec-head{margin-bottom:22px}.sec-head p{color:var(--muted);margin:6px 0 0;max-width:860px}
+.num{font-family:var(--mono);color:var(--gold);font-size:13px;letter-spacing:2px}
+.glass{position:relative;background:linear-gradient(160deg,var(--glass),var(--glass2));border:1px solid var(--rim);border-radius:var(--r);
+  box-shadow:0 18px 50px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.16);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,.09),transparent 38%)}
+.pad{padding:22px 24px}
+.grid{display:grid;gap:16px}.grid>*{min-width:0}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card h3{display:flex;align-items:center;gap:10px}
+.gem{width:34px;height:34px;flex:0 0 34px;border-radius:10px;display:grid;place-items:center;font-weight:800;color:#051024;font-size:15px;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.55),0 6px 16px rgba(0,0,0,.35)}
+.c1{background:linear-gradient(160deg,#a6ecff,var(--cyan) 55%,#1680a8)}
+.c2{background:linear-gradient(160deg,#c9d8ff,var(--blue) 55%,#2e4fc0)}
+.c3{background:linear-gradient(160deg,#e0d6ff,var(--violet) 55%,#5537c6)}
+.c4{background:linear-gradient(160deg,#ffe7a8,var(--gold) 55%,#a6710d)}
+.c5{background:linear-gradient(160deg,#b4f7d6,var(--green) 55%,#0d7a4c)}
+.c6{background:linear-gradient(160deg,#ffd0a8,var(--amber) 55%,#b05a10)}
+.card p{margin:0;color:var(--body)}
+.meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.chip{font-size:13px;color:var(--ink);padding:7px 12px;border-radius:999px;border:1px solid var(--rim);background:rgba(255,255,255,.05)}
+.chip b{color:var(--gold);font-weight:700}
+.doc-control{margin-top:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;overflow:hidden}
+.doc-control div{padding:14px 18px;border-right:1px solid var(--rim2)}
+.doc-control div:last-child{border-right:0}
+.doc-control small{display:block;font-size:11px;letter-spacing:1.8px;text-transform:uppercase;color:var(--faint)}
+.doc-control span{color:var(--ink);font-weight:650}
+table{width:100%;border-collapse:collapse;font-size:15px}
+.tbl{overflow-x:auto}
+th{text-align:left;color:var(--ink);font-size:12.5px;letter-spacing:1.2px;text-transform:uppercase;padding:12px 14px;
+  background:rgba(111,155,255,.12);border-bottom:1px solid rgba(111,155,255,.35)}
+td{padding:11px 14px;border-bottom:1px solid var(--rim2);vertical-align:top}
+tr:nth-child(even) td{background:rgba(255,255,255,.022)}
+td code,p code,li code{overflow-wrap:anywhere;font-family:var(--mono);font-size:.88em;color:#bfe9ff;background:rgba(95,212,245,.08);padding:1px 6px;border-radius:6px;border:1px solid rgba(95,212,245,.16)}
+.yes{color:var(--green);font-weight:700}.no{color:var(--amber);font-weight:700}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:12px}
+ol.steps li{counter-increment:s;position:relative;padding:16px 18px 16px 64px}
+ol.steps li::before{content:counter(s);position:absolute;left:16px;top:15px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+  font-weight:800;color:#051024;background:radial-gradient(circle at 35% 30%,#fff,var(--gold) 40%,#9a6408);box-shadow:0 4px 14px rgba(242,195,90,.35)}
+ol.steps b{color:var(--ink)}
+ul.clean{margin:0;padding-left:20px}ul.clean li{margin:6px 0}
+.callout{border-left:4px solid var(--gold);padding:16px 20px}
+.callout.green{border-left-color:var(--green)}.callout.red{border-left-color:var(--red)}.callout.cyan{border-left-color:var(--cyan)}
+.callout b{color:var(--ink)}
+pre{margin:0;font-family:var(--mono);font-size:13.5px;line-height:1.6;color:#d4d4d4;background:#0b1226;border:1px solid rgba(111,155,255,.25);
+  border-radius:14px;padding:18px 20px;overflow-x:auto}
+pre .k{color:#569cd6}.c{color:#6a9955}pre .s{color:#ce9178}pre .f{color:#dcdcaa}pre .t{color:#4ec9b0}
+.codebar{display:flex;gap:7px;align-items:center;padding:10px 14px;background:#141d3a;border:1px solid rgba(111,155,255,.25);border-bottom:0;border-radius:14px 14px 0 0;color:var(--muted);font-size:12.5px}
+.codebar i{width:11px;height:11px;border-radius:50%}
+.codebar+pre{border-radius:0 0 14px 14px}
+.diagram{padding:18px}.diagram svg{width:100%;height:auto;display:block}
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:190px 1fr 64px;gap:12px;align-items:center;font-size:14px}
+.bar .track{height:14px;border-radius:8px;background:rgba(255,255,255,.06);overflow:hidden}
+.bar .fill{height:100%;border-radius:8px;background:linear-gradient(90deg,var(--cyan),var(--blue))}
+.bar .v{font-family:var(--mono);color:var(--ink);text-align:right}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:10px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+footer{padding:50px 0 70px;color:var(--faint);font-size:14px;border-top:1px solid var(--rim2);margin-top:30px}
+@media (max-width:640px){.bar{grid-template-columns:120px 1fr 52px}ol.steps li{padding-left:58px}}
+</style>
+</head>
+<body>
+
+<nav class="top"><div class="wrap">
+  <a href="https://bhesaniaaarish.github.io/abri/" style="display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-weight:700"><img src="data:image/png;base64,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" alt="Abri emblem" width="28" height="28" style="border-radius:6px">Abri</a>
+  <a href="https://bhesaniaaarish.github.io/abri/whitepaper.html">White paper (Abri)</a><a href="index.html">White paper (fork)</a><a href="whitepaper.html">Fork full text</a>
+  <a href="#glance">Overview</a><a href="#principles">Principles</a><a href="#roles">Participants</a><a href="#flow">Flow</a>
+  <a href="#modes">Switch modes</a><a href="#envelope">Envelope</a><a href="#algorithms">Algorithms</a><a href="#policy">Policy</a>
+  <a href="#breakday">Break day</a><a href="#detect">Detection</a><a href="#trust">Trust</a><a href="#security">Security</a>
+  <a href="#bench">Benchmarks</a><a href="#dev">Developers</a><a href="#errors">Errors</a>
+  <a href="https://github.com/bhesaniaaarish/abri-payments-modular">Repository</a>
+</div></nav>
+
+<div class="wrap">
+<header class="hero">
+  <span class="kicker"><i></i>White paper · Version 0.1.0 · Apache-2.0 · AWS-LC FIPS 140-3</span>
+  <h1>Payment messages that <span>survive quantum computers and broken algorithms</span></h1>
+  <p class="lede">abri-payments-modular carries a payment from <b>party A</b> through a <b>central switch</b> to <b>party B</b>, with tokens from a <b>token issuer</b>. Every message is encrypted with post-quantum key establishment, signed three times, checked against one source of trust, and moved to a fallback algorithm by a single signed notice the day an algorithm breaks. Every primitive runs inside the FIPS 140-3 validated AWS-LC module.</p>
+  <div class="meta">
+    <span class="chip"><b>7</b> key establishment suites</span><span class="chip"><b>10</b> signature suites</span>
+    <span class="chip"><b>70</b> pairings tested end to end</span><span class="chip"><b>8</b> named profiles</span>
+    <span class="chip"><b>3</b> signatures per message</span><span class="chip"><b>1</b> source of trust</span>
+  </div>
+  <div class="glass doc-control">
+    <div><small>Author</small><span>Aarish Bhesania</span></div>
+    <div><small>Document</small><span>White paper</span></div>
+    <div><small>Project</small><span>Fork of Abri</span></div>
+    <div><small>Version</small><span>0.1.0</span></div>
+    <div><small>Date</small><span>16 December 2026</span></div>
+    <div><small>Status</small><span>Reference implementation, not audited</span></div>
+  </div>
+  <p style="margin-top:16px">This is the illustrated white paper. The same design as continuous text, with the security argument, is in the <a href="whitepaper.html"><b>full text</b></a>. It extends <a href="https://bhesaniaaarish.github.io/abri/whitepaper.html">the Abri white paper</a>.</p>
+</header>
+
+<section id="glance">
+  <div class="sec-head"><div class="num">01 · OVERVIEW</div><h2>What it does</h2>
+  <p>Six capabilities, each one a separate module that can be configured on its own.</p></div>
+  <div class="grid g3">
+    <div class="glass pad card"><h3><span class="gem c1">S</span>SDK at party A</h3><p>Verifies every issuer token, signs the message as its author for one named destination, encrypts it and wraps the key to the switch.</p></div>
+    <div class="glass pad card"><h3><span class="gem c2">R</span>Simple routing</h3><p>The switch unwraps only the data key and wraps it again for party B. It never decrypts the payment, and the body passes through byte for byte.</p></div>
+    <div class="glass pad card"><h3><span class="gem c3">T</span>Decrypt, verify, re-encrypt</h3><p>Translate mode: the switch opens the message, verifies the author and every token issuer signature, and re-seals it for party B under a fresh key.</p></div>
+    <div class="glass pad card"><h3><span class="gem c4">P</span>Primary and fallback</h3><p>Each participant lists a primary algorithm profile and fallbacks. A signed break notice moves everyone to the next intact profile without a redeploy.</p></div>
+    <div class="glass pad card"><h3><span class="gem c5">K</span>One source of trust</h3><p>An offline root certifies every participant by role, revokes by sequenced lists and retires algorithms. Every signature traces back to it.</p></div>
+    <div class="glass pad card"><h3><span class="gem c6">F</span>FIPS cryptography only</h3><p>All primitives come from AWS-LC in FIPS mode. The process refuses to start when the module is not in FIPS mode.</p></div>
+  </div>
+</section>
+
+<section id="principles">
+  <div class="sec-head"><div class="num">02 · PRINCIPLES</div><h2>Design principles</h2>
+  <p>The rules every part of the crate follows. Each one is enforced in code and covered by a test.</p></div>
+  <div class="grid g2">
+    <div class="glass pad"><h3>1. No single algorithm decides security</h3><p>Hybrid suites pair a post-quantum algorithm with an elliptic-curve one. Confidentiality holds while either key establishment holds; unforgeability holds while either signature holds.</p></div>
+    <div class="glass pad"><h3>2. Approved cryptography from a validated module</h3><p>Every primitive is called from AWS-LC in FIPS mode. The crate adds only combiners and a key tree built from approved hashes, HMAC and HKDF. X25519 is the one non-approved algorithm and appears only inside a hybrid.</p></div>
+    <div class="glass pad"><h3>3. One source of trust, separated by role</h3><p>One offline root key. A certificate names a role (token issuer, SDK, switch, party), and every check asks for a specific role, so a key certified for one job cannot act in another.</p></div>
+    <div class="glass pad"><h3>4. Authorship survives every hop</h3><p>The author signature sits inside the encryption and binds the destination. Routing and translation never touch it, so party B verifies party A end to end and nobody can redirect a message.</p></div>
+    <div class="glass pad"><h3>5. Least knowledge at the switch</h3><p>Route mode gives the switch the data key but not the payment. Inspection and translation are explicit modes, chosen per deployment, never a side effect.</p></div>
+    <div class="glass pad"><h3>6. Agility by signed statement, never by rumour</h3><p>Algorithms are retired only by a notice signed by the root, sequenced and cumulative. A notice cannot restore a broken algorithm, roll back, or retire the root's own suite.</p></div>
+    <div class="glass pad"><h3>7. Fail closed</h3><p>When no configured profile is intact, a participant stops and reports it. It never falls back to an algorithm it has just declared broken, and every refusal is a distinct error class.</p></div>
+    <div class="glass pad"><h3>8. Every byte bound to its purpose</h3><p>Every signature, key derivation and digest carries a versioned context label. A signature made for one purpose cannot verify for another; a wrap cannot move to another envelope or recipient.</p></div>
+    <div class="glass pad"><h3>9. Strict parsing</h3><p>Decoders refuse truncation, oversized fields, unknown codes and trailing bytes; headers must re-encode byte for byte. Errors are fixed strings that never echo secret or attacker bytes.</p></div>
+    <div class="glass pad"><h3>10. Once only, durably</h3><p>A message is accepted once per hop until it expires. The file journal is chained under HMAC and synced to disk before acceptance, so a crash cannot forget what was accepted.</p></div>
+    <div class="glass pad"><h3>11. Secrets wiped, unsafe code forbidden</h3><p>Data keys, key encryption keys, shared secrets and seeds are wiped on drop. Long-term keys stay inside AWS-LC objects. <code>unsafe_code</code> is forbidden in the crate.</p></div>
+    <div class="glass pad"><h3>12. Generic by design</h3><p>The payload is opaque bytes and tokens are opaque claims. Any message kind, scheme or rail can ride on it without the crate knowing its format.</p></div>
+  </div>
+</section>
+
+<section id="roles">
+  <div class="sec-head"><div class="num">03 · PARTICIPANTS</div><h2>Who takes part</h2>
+  <p>Five participants. Two of them (the trust root and the token issuer) never touch a live message.</p></div>
+  <div class="glass tbl"><table>
+    <tr><th>Participant</th><th>Role in the certificate</th><th>Holds</th><th>Does</th></tr>
+    <tr><td><b>Trust root</b></td><td>(the anchor)</td><td>Offline ML-DSA-87 + ECDSA P-384 key</td><td>Certifies participants, publishes revocation lists and break notices</td></tr>
+    <tr><td><b>Token issuer</b></td><td><code>Issuer</code></td><td>Certified key, one master seed for token keys</td><td>Delegates short-lived token keys, signs tokens (vouchers, entitlements, consents, limits)</td></tr>
+    <tr><td><b>SDK at party A</b></td><td><code>Sdk</code></td><td>Signing keys, one per profile</td><td>Checks tokens, authors and seals messages to the switch</td></tr>
+    <tr><td><b>Central switch</b></td><td><code>Switch</code></td><td>Signing and key establishment keys</td><td>Routes, inspects or translates; records each message once</td></tr>
+    <tr><td><b>Party B</b></td><td><code>Party</code></td><td>Signing and key establishment keys</td><td>Accepts only through a switch, verifies everything, records each message once</td></tr>
+  </table></div>
+</section>
+
+<section id="flow">
+  <div class="sec-head"><div class="num">04 · END TO END</div><h2>One payment from party A to party B</h2>
+  <p>Three online participants and two hops. The token issuer's token rides inside the encrypted body.</p></div>
+  <div class="glass diagram">
+<svg viewBox="0 0 1100 360" role="img" aria-label="Message path from token issuer and SDK at party A through the central switch to party B">
+  <defs>
+    <linearGradient id="gA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c3170"/><stop offset="1" stop-color="#0c1736"/></linearGradient>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5fd4f5"/></marker>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2c35a"/></marker>
+  </defs>
+  <rect x="20" y="20" width="200" height="86" rx="16" fill="url(#gA)" stroke="#a58bff" stroke-opacity=".7"/>
+  <text x="120" y="56" text-anchor="middle" fill="#f3f6fc" font-size="18" font-weight="700">Trust root</text>
+  <text x="120" y="82" text-anchor="middle" fill="#9fb0cd" font-size="14">offline · certifies all</text>
+  <rect x="20" y="230" width="200" height="86" rx="16" fill="url(#gA)" stroke="#f2c35a" stroke-opacity=".7"/>
+  <text x="120" y="266" text-anchor="middle" fill="#f3f6fc" font-size="18" font-weight="700">Token issuer</text>
+  <text x="120" y="292" text-anchor="middle" fill="#9fb0cd" font-size="14">signs tokens</text>
+  <rect x="280" y="125" width="220" height="110" rx="18" fill="url(#gA)" stroke="#5fd4f5"/>
+  <text x="390" y="166" text-anchor="middle" fill="#f3f6fc" font-size="19" font-weight="700">SDK at party A</text>
+  <text x="390" y="192" text-anchor="middle" fill="#9fb0cd" font-size="14">verify tokens · author-sign</text>
+  <text x="390" y="212" text-anchor="middle" fill="#9fb0cd" font-size="14">seal · wrap to switch</text>
+  <rect x="580" y="125" width="220" height="110" rx="18" fill="url(#gA)" stroke="#6f9bff"/>
+  <text x="690" y="166" text-anchor="middle" fill="#f3f6fc" font-size="19" font-weight="700">Central switch</text>
+  <text x="690" y="192" text-anchor="middle" fill="#9fb0cd" font-size="14">route · inspect · translate</text>
+  <text x="690" y="212" text-anchor="middle" fill="#9fb0cd" font-size="14">wrap to party B</text>
+  <rect x="860" y="125" width="220" height="110" rx="18" fill="url(#gA)" stroke="#3fd08a"/>
+  <text x="970" y="166" text-anchor="middle" fill="#f3f6fc" font-size="19" font-weight="700">Party B</text>
+  <text x="970" y="192" text-anchor="middle" fill="#9fb0cd" font-size="14">verify all three signatures</text>
+  <text x="970" y="212" text-anchor="middle" fill="#9fb0cd" font-size="14">tokens · replay · release</text>
+  <line x1="500" y1="180" x2="575" y2="180" stroke="#5fd4f5" stroke-width="3" marker-end="url(#ar)"/>
+  <line x1="800" y1="180" x2="855" y2="180" stroke="#5fd4f5" stroke-width="3" marker-end="url(#ar)"/>
+  <text x="538" y="168" text-anchor="middle" fill="#5fd4f5" font-size="13">envelope</text>
+  <text x="828" y="168" text-anchor="middle" fill="#5fd4f5" font-size="13">envelope</text>
+  <path d="M220 272 C 260 272, 270 230, 300 228" fill="none" stroke="#f2c35a" stroke-width="2.4" stroke-dasharray="6 5" marker-end="url(#ar2)"/>
+  <text x="248" y="300" fill="#f2c35a" font-size="13">token</text>
+  <path d="M220 62 C 520 30, 820 40, 968 118" fill="none" stroke="#a58bff" stroke-width="2" stroke-dasharray="3 6"/>
+  <path d="M220 62 C 300 80, 360 95, 388 120" fill="none" stroke="#a58bff" stroke-width="2" stroke-dasharray="3 6"/>
+  <path d="M220 62 C 450 70, 640 85, 688 120" fill="none" stroke="#a58bff" stroke-width="2" stroke-dasharray="3 6"/>
+  <text x="560" y="40" text-anchor="middle" fill="#a58bff" font-size="13">certificates · revocation lists · break notices (offline, signed)</text>
+  <text x="550" y="340" text-anchor="middle" fill="#6f82a6" font-size="13">A party accepts a message only when it arrives through a switch. Party A never sends to party B directly.</text>
+</svg>
+  </div>
+  <div style="height:18px"></div>
+  <ol class="steps">
+    <li class="glass"><b>Set-up, once.</b> The trust root certifies each participant: the SDK role for party A, the switch role for the central switch, the party role for party B, the issuer role for the token issuer. Each certificate names the participant, role, signature key, key establishment key and validity window. Everyone pins the root key out of band.</li>
+    <li class="glass"><b>Party A builds the message.</b> The SDK verifies every token through root, issuer certificate, delegation and token, picks a profile shared with the switch, and writes the header: random message identifier, creation and expiry times, kind, author, final destination, sender and sender key fingerprint.</li>
+    <li class="glass"><b>Party A signs as author.</b> The author signature covers the identifier, both times, the kind, the author and its key, the final destination and the message. It is sealed inside the body.</li>
+    <li class="glass"><b>Party A seals.</b> A fresh 32-byte data key encrypts the inner part with AES-256-GCM, the header as associated data. The body starts with a SHA-384 commitment to the data key.</li>
+    <li class="glass"><b>Party A wraps and signs.</b> The data key is wrapped to the switch's certified key, bound to the content digest and the recipient. The sender signature covers the content digest; the hop signature covers the digest and the wrap.</li>
+    <li class="glass"><b>The switch takes delivery.</b> It checks the window, the sender and hop signatures, its own policy and the wrap address, unwraps the data key and checks the commitment. Then it routes, inspects and routes, or translates, and records the message once.</li>
+    <li class="glass"><b>Party B opens.</b> It checks the destination and that a switch delivered it, verifies sender and hop, unwraps, checks the commitment, decrypts, verifies the author and every token, records the message once, and only then releases the payment.</li>
+  </ol>
+</section>
+
+<section id="modes">
+  <div class="sec-head"><div class="num">05 · SWITCH MODES</div><h2>Route, inspect, or translate</h2>
+  <p>The deployment chooses per message. In every mode the switch verifies party A's sender and hop signatures before it touches the data key.</p></div>
+  <div class="glass tbl"><table>
+    <tr><th>Mode</th><th>Reads payment</th><th>Checks tokens</th><th>Body</th><th>Sender signature party B sees</th><th>Use it when</th></tr>
+    <tr><td><b>Route</b></td><td class="no">No</td><td class="no">No (party B does)</td><td>Unchanged</td><td>Party A's</td><td>The switch should never see content; cheapest step</td></tr>
+    <tr><td><b>Inspect and route</b></td><td class="yes">Yes</td><td class="yes">Yes</td><td>Unchanged</td><td>Party A's</td><td>The switch must screen content, but the body should stay identical end to end</td></tr>
+    <tr><td><b>Translate</b></td><td class="yes">Yes</td><td class="yes">Yes</td><td>New key, new ciphertext, <code>prior</code> = inbound digest</td><td>The switch's</td><td>Party A and party B use different profiles, or party B should see the switch as counterparty</td></tr>
+  </table></div>
+  <div style="height:14px"></div>
+  <div class="glass pad callout cyan"><b>What the switch can and cannot do.</b> In every mode it learns the data key; in inspect and translate modes it reads the content. It can never change the author, the destination or the content without breaking a signature that party B checks. The switch is trusted with confidentiality, never with authorship.</div>
+</section>
+
+<section id="envelope">
+  <div class="sec-head"><div class="num">06 · ENVELOPE</div><h2>What is inside a message</h2>
+  <p>Six parts. Three signatures cover them so that a change anywhere breaks at least one check.</p></div>
+  <div class="glass diagram">
+<svg viewBox="0 0 1100 250" role="img" aria-label="Envelope layout">
+  <g font-size="15" font-weight="700" text-anchor="middle">
+  <rect x="10" y="40" width="130" height="80" rx="12" fill="#1a2b5e" stroke="#9fb0cd"/><text x="75" y="86" fill="#f3f6fc">"APM1"</text>
+  <rect x="150" y="40" width="240" height="80" rx="12" fill="#1a2b5e" stroke="#6f9bff"/><text x="270" y="78" fill="#f3f6fc">Header</text><text x="270" y="100" fill="#9fb0cd" font-size="12.5" font-weight="400">id · times · author · destination</text>
+  <rect x="400" y="40" width="300" height="80" rx="12" fill="#1a2b5e" stroke="#5fd4f5"/><text x="550" y="78" fill="#f3f6fc">Body</text><text x="550" y="100" fill="#9fb0cd" font-size="12.5" font-weight="400">key commitment · nonce · ciphertext</text>
+  <rect x="710" y="40" width="120" height="80" rx="12" fill="#1a2b5e" stroke="#f2c35a"/><text x="770" y="78" fill="#f3f6fc">Sender</text><text x="770" y="100" fill="#9fb0cd" font-size="12.5" font-weight="400">signature</text>
+  <rect x="840" y="40" width="130" height="80" rx="12" fill="#1a2b5e" stroke="#3fd08a"/><text x="905" y="78" fill="#f3f6fc">Wrap</text><text x="905" y="100" fill="#9fb0cd" font-size="12.5" font-weight="400">KEM · wrapped key</text>
+  <rect x="980" y="40" width="110" height="80" rx="12" fill="#1a2b5e" stroke="#ffa857"/><text x="1035" y="78" fill="#f3f6fc">Hop</text><text x="1035" y="100" fill="#9fb0cd" font-size="12.5" font-weight="400">signature</text>
+  </g>
+  <rect x="430" y="150" width="240" height="60" rx="10" fill="#132147" stroke="#a58bff" stroke-dasharray="5 4"/>
+  <text x="550" y="176" text-anchor="middle" fill="#f3f6fc" font-size="14" font-weight="700">Inner (encrypted)</text>
+  <text x="550" y="196" text-anchor="middle" fill="#9fb0cd" font-size="12.5">author key · message · author signature</text>
+  <line x1="550" y1="120" x2="550" y2="148" stroke="#a58bff" stroke-width="2"/>
+  <path d="M150 30 L700 30" stroke="#f2c35a" stroke-width="2.5"/><text x="425" y="22" text-anchor="middle" fill="#f2c35a" font-size="13">sender signature covers header + body (content digest)</text>
+  <path d="M400 236 L970 236" stroke="#ffa857" stroke-width="2.5"/><text x="685" y="232" text-anchor="middle" fill="#ffa857" font-size="13" dy="-6">hop signature covers content digest + wrap</text>
+</svg>
+  </div>
+  <div style="height:14px"></div>
+  <div class="glass tbl"><table>
+    <tr><th>Part</th><th>Holds</th><th>Protected by</th></tr>
+    <tr><td>Header (clear)</td><td>Message id, created and expiry, kind, author, destination, sender, sender key fingerprint, prior digest after translation</td><td>Sender signature (content digest); author fields again by the author signature</td></tr>
+    <tr><td>Body</td><td>48-byte data key commitment, 12-byte nonce, AES-256-GCM ciphertext with the header as associated data</td><td>Sender signature; GCM tag; commitment checked before decryption</td></tr>
+    <tr><td>Inner (encrypted)</td><td>Author key fingerprint, message (tokens and payload), author signature</td><td>Author signature over id, times, kind, author, destination, message</td></tr>
+    <tr><td>Wrap</td><td>Recipient, KEM suite, recipient key fingerprint, KEM ciphertext, nonce, wrapped data key</td><td>Hop signature; key encryption key bound to content digest, recipient and KEM ciphertext</td></tr>
+    <tr><td>Sender and hop signatures</td><td>One over the content digest, one over the digest and the wrap</td><td>Each names its key by fingerprint and is checked against a certificate in the required role</td></tr>
+  </table></div>
+  <div style="height:14px"></div>
+  <div class="glass pad callout"><b>Why the data key commitment.</b> AES-GCM does not commit to its key. Without the commitment, a participant that knows the data key could search for a second key that opens the same ciphertext to a different payment and wrap that key onward. The commitment is inside the signed body and is checked before any decryption.</div>
+</section>
+
+<section id="algorithms">
+  <div class="sec-head"><div class="num">07 · ALGORITHMS</div><h2>Every approved option in AWS-LC FIPS</h2>
+  <p>Seven key establishment suites and ten signature suites. Any pair can be a profile; all seventy pairs pass the end-to-end test.</p></div>
+  <div class="grid g2">
+    <div class="glass tbl"><table>
+      <tr><th>Key establishment</th><th>Combiner</th><th>All approved</th></tr>
+      <tr><td>ML-KEM-512</td><td>None</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-KEM-768</td><td>None</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-KEM-1024</td><td>None</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-KEM-768 + ECDH P-256</td><td>HKDF-SHA-384</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-KEM-1024 + ECDH P-384</td><td>HKDF-SHA-384</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-KEM-1024 + ECDH P-521</td><td>HKDF-SHA-384</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-KEM-768 + X25519 (X-Wing style)</td><td>SHA3-256</td><td class="no">No (X25519)</td></tr>
+    </table></div>
+    <div class="glass tbl"><table>
+      <tr><th>Signatures</th><th>Kind</th><th>All approved</th></tr>
+      <tr><td>ML-DSA-44, ML-DSA-65, ML-DSA-87</td><td>Pure post-quantum</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-DSA-44 + ECDSA P-256</td><td>Composite</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-DSA-44 + Ed25519</td><td>Composite</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-DSA-65 + ECDSA P-256</td><td>Composite</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-DSA-65 + ECDSA P-384</td><td>Composite</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-DSA-65 + Ed25519</td><td>Composite</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-DSA-87 + ECDSA P-384</td><td>Composite</td><td class="yes">Yes</td></tr>
+      <tr><td>ML-DSA-87 + ECDSA P-521</td><td>Composite</td><td class="yes">Yes</td></tr>
+    </table></div>
+  </div>
+  <div style="height:16px"></div>
+  <h3>Eight named profiles</h3>
+  <div class="glass tbl"><table>
+    <tr><th>Profile</th><th>Key establishment</th><th>Signatures</th><th>All NIST-approved</th><th>Pick it for</th></tr>
+    <tr><td><code>HYBRID</code> (default primary)</td><td>ML-KEM-768 + X25519</td><td>ML-DSA-65 + ECDSA P-384</td><td class="no">No</td><td>Widest hedge: holds if either the lattice or the curve problem survives</td></tr>
+    <tr><td><code>HYBRID_ED25519</code></td><td>ML-KEM-768 + X25519</td><td>ML-DSA-65 + Ed25519</td><td class="no">No</td><td>The same hedge with faster classical signing</td></tr>
+    <tr><td><code>NIST_HYBRID</code></td><td>ML-KEM-1024 + ECDH P-384</td><td>ML-DSA-87 + ECDSA P-384</td><td class="yes">Yes</td><td>Regulated deployments wanting a hybrid</td></tr>
+    <tr><td><code>NIST_HYBRID_P256</code></td><td>ML-KEM-768 + ECDH P-256</td><td>ML-DSA-65 + ECDSA P-256</td><td class="yes">Yes</td><td>Approved hybrid, smaller and faster</td></tr>
+    <tr><td><code>NIST_HYBRID_P521</code></td><td>ML-KEM-1024 + ECDH P-521</td><td>ML-DSA-87 + ECDSA P-521</td><td class="yes">Yes</td><td>Highest security category</td></tr>
+    <tr><td><code>PURE_PQ</code></td><td>ML-KEM-1024</td><td>ML-DSA-87</td><td class="yes">Yes</td><td>Fewest algorithms, all post-quantum</td></tr>
+    <tr><td><code>PURE_PQ_768</code></td><td>ML-KEM-768</td><td>ML-DSA-65</td><td class="yes">Yes</td><td>Balanced pure post-quantum</td></tr>
+    <tr><td><code>PURE_PQ_512</code></td><td>ML-KEM-512</td><td>ML-DSA-44</td><td class="yes">Yes</td><td>Smallest messages and fastest steps</td></tr>
+  </table></div>
+  <div style="height:16px"></div>
+  <div class="grid g2">
+    <div class="glass pad"><h3>Supporting primitives</h3><ul class="clean">
+      <li>AES-256-GCM for the body and the key wrap (SP 800-38D)</li>
+      <li>SHA-384 and SHA3-256 for digests, commitments and fingerprints</li>
+      <li>HKDF-SHA-384 for key encryption keys and the ECDH combiners</li>
+      <li>HMAC-SHA-512 for the BIP-44 style key tree; HMAC-SHA-384 for the replay journal</li>
+      <li>SP 800-90A DRBG for all randomness</li></ul></div>
+    <div class="glass pad"><h3>Approved but not offered, and why</h3><ul class="clean">
+      <li><b>SLH-DSA</b> (FIPS 205): not exposed for signing by <code>aws-lc-rs</code> 1.20</li>
+      <li><b>LMS, XMSS</b> (SP 800-208): stateful, not exposed by <code>aws-lc-rs</code></li>
+      <li><b>FN-DSA</b> and <b>HQC</b>: not final standards, not in the FIPS module</li>
+      <li><b>AES-128, AES-192</b>: AES-256 is kept for the quantum margin</li></ul></div>
+  </div>
+  <div style="height:16px"></div>
+  <div class="glass pad"><h3>ML-DSA keys from one seed (BIP-44 style)</h3>
+  <p>A participant can derive every ML-DSA key from one seed along <code>m / 44' / coin' / account' / change' / index'</code>. Every level is hardened because ML-DSA has no public child derivation. Master: <code>HMAC-SHA-512("APM-HD-SEED-v1", seed)</code>. Child: <code>HMAC-SHA-512(chain, 0x00 ‖ key ‖ index | 2^31)</code>. The 32-byte key of a node is the FIPS 204 key generation seed. A fixed test vector computed separately pins the construction, so backed-up seeds stay recoverable across versions. Token issuers use it to delegate one key per time window.</p></div>
+</section>
+
+<section id="policy">
+  <div class="sec-head"><div class="num">08 · ALGORITHM POLICY</div><h2>Who decides which algorithms a message uses</h2>
+  <p>Three separate things decide, held by different participants. No single participant can quietly weaken a message.</p></div>
+  <div class="glass tbl"><table>
+    <tr><th>Layer</th><th>Held by</th><th>Decides</th></tr>
+    <tr><td><b>Profile list</b></td><td>Each participant's own operator</td><td>Order of preference: primary first, then fallbacks</td></tr>
+    <tr><td><b>Certificates</b></td><td>The offline trust root</td><td>Which participant may use which suites, in which role, until when</td></tr>
+    <tr><td><b>Break notices</b></td><td>The offline trust root</td><td>Which primitives are retired, from when. Signed, sequenced, cumulative</td></tr>
+  </table></div>
+  <div style="height:16px"></div>
+  <div class="grid g2">
+    <div class="glass pad"><h3>How a message picks its pair</h3>
+      <ol class="clean">
+        <li>The sender walks its own list: profiles with no broken primitive first, then hybrids that keep one intact half.</li>
+        <li>It takes the first profile for which it holds a valid signing credential and the next hop holds a valid key establishment certificate.</li>
+        <li>The KEM suite is written into the wrap and the signature suite is named by the key fingerprint, both covered by signatures.</li>
+        <li>Every receiver checks the pair against its own policy. A suite it did not configure is refused, so a sender cannot impose a weaker one.</li>
+      </ol></div>
+    <div class="glass pad"><h3>What the policy checks, exactly</h3>
+      <ul class="clean">
+        <li>Key establishment and sender suites: configured by the receiver and secure</li>
+        <li>Hop, author, token key and token issuer suites: secure (not retired)</li>
+        <li>AES-256-GCM not retired, or nothing is accepted at all</li>
+        <li>A suite is secure while one of its components is intact</li>
+        <li>Sealing prefers a fully intact profile over a damaged hybrid</li>
+      </ul></div>
+  </div>
+  <div style="height:16px"></div>
+  <h3>Five rules make a break notice safe to obey</h3>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
+    <div class="glass pad"><h3><span class="gem c3">1</span>Signed by the root</h3><p>An unsigned rumour changes nothing. Breaking one algorithm does not let an attacker forge a notice; the root uses a composite suite.</p></div>
+    <div class="glass pad"><h3><span class="gem c2">2</span>Newer sequence</h3><p>An old notice cannot be replayed to roll a participant back.</p></div>
+    <div class="glass pad"><h3><span class="gem c1">3</span>Never restores</h3><p>A notice that drops a primitive named before is refused. The list only grows.</p></div>
+    <div class="glass pad"><h3><span class="gem c4">4</span>Never retires the root suite</h3><p>Such a notice is refused; the operator rotates the root first.</p></div>
+    <div class="glass pad"><h3><span class="gem c6">5</span>Fails closed</h3><p>If no configured profile survives, the participant refuses to operate and says so.</p></div>
+  </div>
+</section>
+
+<section id="breakday">
+  <div class="sec-head"><div class="num">09 · BREAK DAY</div><h2>The day an algorithm breaks</h2>
+  <p>Suppose ML-KEM-768 is weakened. Detection and the decision to sign need people; everything after the signature is automatic and needs no redeploy.</p></div>
+  <div class="glass diagram">
+<svg viewBox="0 0 1100 200" role="img" aria-label="Break day timeline">
+  <line x1="60" y1="100" x2="1040" y2="100" stroke="#33477a" stroke-width="4"/>
+  <line x1="60" y1="100" x2="330" y2="100" stroke="#ffa857" stroke-width="4"/>
+  <line x1="330" y1="100" x2="1040" y2="100" stroke="#3fd08a" stroke-width="4"/>
+  <g font-size="14" text-anchor="middle">
+  <circle cx="80" cy="100" r="22" fill="#ffa857"/><text x="80" y="105" fill="#051024" font-weight="800">1</text><text x="80" y="150" fill="#f3f6fc" font-weight="700">Detect</text><text x="80" y="170" fill="#9fb0cd">canary or result</text>
+  <circle cx="270" cy="100" r="22" fill="#ffa857"/><text x="270" y="105" fill="#051024" font-weight="800">2</text><text x="270" y="150" fill="#f3f6fc" font-weight="700">Sign notice</text><text x="270" y="170" fill="#9fb0cd">offline root, N+1</text>
+  <circle cx="460" cy="100" r="22" fill="#3fd08a"/><text x="460" y="105" fill="#051024" font-weight="800">3</text><text x="460" y="150" fill="#f3f6fc" font-weight="700">Distribute</text><text x="460" y="170" fill="#9fb0cd">same channel as certs</text>
+  <circle cx="650" cy="100" r="22" fill="#3fd08a"/><text x="650" y="105" fill="#051024" font-weight="800">4</text><text x="650" y="150" fill="#f3f6fc" font-weight="700">Apply</text><text x="650" y="170" fill="#9fb0cd">policy recomputes</text>
+  <circle cx="840" cy="100" r="22" fill="#3fd08a"/><text x="840" y="105" fill="#051024" font-weight="800">5</text><text x="840" y="150" fill="#f3f6fc" font-weight="700">Refuse at the edge</text><text x="840" y="170" fill="#9fb0cd">retired suites stop</text>
+  <circle cx="1020" cy="100" r="22" fill="#3fd08a"/><text x="1020" y="105" fill="#051024" font-weight="800">6</text><text x="1020" y="150" fill="#f3f6fc" font-weight="700">Re-seal, go</text><text x="1020" y="170" fill="#9fb0cd">fallback profile</text>
+  <text x="195" y="50" fill="#ffa857">human judgement</text><text x="690" y="50" fill="#3fd08a">automatic, no redeploy</text>
+  </g>
+</svg>
+  </div>
+  <div style="height:16px"></div>
+  <div class="grid g2">
+    <div class="glass pad"><h3>What happens to each profile</h3><ul class="clean">
+      <li><code>PURE_PQ_768</code> and every profile resting on ML-KEM-768 alone: retired</li>
+      <li><code>HYBRID</code>: still secure, because X25519 is intact, but no longer preferred</li>
+      <li><code>NIST_HYBRID</code>, <code>PURE_PQ</code>: untouched; the first in each list becomes active</li>
+      <li>Messages in flight under a retired suite: refused at the next hop, re-sealed by the sender</li>
+      <li>Tokens or certificates signed under a retired signature suite: refused</li></ul></div>
+    <div class="glass pad callout green" style="align-self:start"><b>Why a hybrid is the point.</b> Had the notice retired X25519 instead, <code>HYBRID</code> would still hold through ML-KEM-768. Only a notice naming both halves of a pair, or AES-256-GCM, takes a hybrid out. That margin is what buys time on break day.</div>
+  </div>
+</section>
+
+<section id="detect">
+  <div class="sec-head"><div class="num">10 · DETECTION</div><h2>How a break gets noticed</h2>
+  <p>A broken algorithm keeps producing correct-looking signatures and secrets, so nothing in the payment flow can tell. Detection has to be provoked. It lives in Abri's canary layer (<code>abri-canary</code>, in the same repository) and runs beside the payment crate; its findings go to whoever signs the notice.</p></div>
+  <div class="grid g3">
+    <div class="glass pad"><h3><span class="gem c1">C</span>Canaries</h3><p>Public challenges whose answer nobody has ever known: keyless curve points from hash-to-curve, keyless signature keys, hash targets, and key establishment or cipher instances whose randomness was destroyed. Any correct answer proves the primitive underneath fell. No secret is stored, so nothing can leak.</p></div>
+    <div class="glass pad"><h3><span class="gem c4">L</span>The ladder</h3><p>Each canary exists at three strengths (Reduced, Intermediate, Deployed), published together. A weakened rung falls first, giving early warning that the cost of an attack just dropped, months before deployed parameters are reachable.</p></div>
+    <div class="glass pad"><h3><span class="gem c6">H</span>Honey records</h3><p>Decoy rows sealed to identities whose keys are dropped at planting. No legitimate query touches one, so any read is an alarm that someone is walking the store. They detect key theft, not cryptanalysis.</p></div>
+  </div>
+  <div style="height:16px"></div>
+  <div class="glass tbl"><table>
+    <tr><th>Claim scope</th><th>Means</th><th>Strongest action</th></tr>
+    <tr><td>Calibration</td><td>A canary below its deployed strength fell: a statement about attack cost</td><td>Watch</td></tr>
+    <tr><td>Implementation</td><td>One engine fails; the algorithm may still be sound</td><td>Hold that implementation</td></tr>
+    <tr><td>Algorithm</td><td>The primitive itself fails, confirmed by at least two independent engines</td><td>Advisory, which supports a notice a person signs</td></tr>
+  </table></div>
+  <div style="height:14px"></div>
+  <div class="glass pad callout"><b>Automation only adds protection.</b> The detection layer makes no network calls and never changes an algorithm state by itself. It can place a hold or raise a profile; declaring a break is a signed act by the root.</div>
+</section>
+
+<section id="trust">
+  <div class="sec-head"><div class="num">11 · SOURCE OF TRUST</div><h2>Every chain a verifier walks</h2>
+  <p>Nothing is trusted by default. A key is accepted only through a certificate that chains to the pinned root, is inside its window, is not revoked, has the role the operation needs, and uses suites the policy still accepts.</p></div>
+  <div class="grid">
+    <div class="glass pad"><h3>Chains</h3>
+<pre><span class="c">token, at the SDK, the switch and party B</span>
+root ─cert(Issuer)─▶ issuer key ─delegation─▶ token key ─▶ token
+
+<span class="c">author, at party B (and the switch when it inspects)</span>
+root ─cert(Sdk)─▶ author key ─author signature─▶ message, destination
+
+<span class="c">sender and hop, at every receiver</span>
+root ─cert(Sdk or Switch)─▶ sender key ─▶ header and body
+root ─cert(Sdk or Switch)─▶ hop key ─▶ content digest and wrap</pre></div>
+    <div class="glass pad"><h3>What the root signs</h3><ul class="clean">
+      <li><b>Certificates</b>: subject, role, signature key, key establishment key, window, serial</li>
+      <li><b>Revocation lists</b>: sequenced; a newer list replaces older ones, an older one is refused</li>
+      <li><b>Break notices</b>: sequenced, cumulative, never retiring the root's own suite</li>
+      <li>Every signature carries its own context label: <code>APM-CERT-v1</code>, <code>APM-REVOCATION-v1</code>, <code>APM-BREAK-NOTICE-v1</code></li></ul>
+      <h3 style="margin-top:14px">What the root cannot do</h3><ul class="clean">
+      <li>Read messages: it holds no key establishment key</li>
+      <li>Undo a break notice</li>
+      <li>Forge party A without certifying a key in its name, which certificate review catches</li></ul></div>
+  </div>
+  <div style="height:16px"></div>
+  <div class="grid g3">
+    <div class="glass pad"><h3>Revoke a participant</h3><p>Add its certificate serial to the next list. Every verifier refuses it at once, in every role.</p></div>
+    <div class="glass pad"><h3>Revoke a token issuer</h3><p>Revoke its certificate. Every delegation and token under it fails at every participant that applied the list.</p></div>
+    <div class="glass pad"><h3>Retire a token key</h3><p>Let its delegation window expire. Keep windows short; the master seed stays offline.</p></div>
+  </div>
+</section>
+
+<section id="security">
+  <div class="sec-head"><div class="num">12 · SECURITY</div><h2>Guarantees and limits</h2></div>
+  <div class="grid g2">
+    <div class="glass pad callout green"><h3>Guarantees</h3><ul class="clean">
+      <li><b>Confidentiality</b> against a quantum adversary, from ML-KEM (and the second component of a hybrid), HKDF and AES-256-GCM</li>
+      <li><b>Author unforgeability</b> from ML-DSA (and the second component of a composite); redirection is a forgery</li>
+      <li><b>Content integrity</b> from GCM with the header as associated data plus the key commitment</li>
+      <li><b>Wrap binding</b> from the hop signature and the context in the key encryption key</li>
+      <li><b>Token provenance</b> through root, issuer certificate, delegation and token</li>
+      <li><b>Once-only</b> acceptance per hop, durable across crashes</li></ul></div>
+    <div class="glass pad callout red"><h3>Limits</h3><ul class="clean">
+      <li>The switch learns the data key in every mode and the content when it inspects or translates</li>
+      <li>One switch hop per message; one recipient per envelope</li>
+      <li>Tokens are checked against each checker's clock, so they must stay valid until arrival</li>
+      <li>Clocks belong to the caller; the default skew is 300 seconds</li>
+      <li>Keys are passed as values; production keys belong in hardware or a key store</li>
+      <li>Version 0.1.0 has had no external audit; the FIPS module is validated, this crate is not</li></ul></div>
+  </div>
+  <div style="height:16px"></div>
+  <div class="glass tbl"><table>
+    <tr><th>Attack tried in the tests</th><th>Refused by</th></tr>
+    <tr><td>Party A sends straight to party B</td><td>Party B: wrapped for the switch, and a party accepts only through a switch</td></tr>
+    <tr><td>Destination rewritten in transit</td><td>Party B (wrong destination) or any other party (sender signature)</td></tr>
+    <tr><td>Any single byte flipped anywhere</td><td>First receiver: format, signature or authentication check</td></tr>
+    <tr><td>Same message twice</td><td>Switch and party B: replay record</td></tr>
+    <tr><td>Expired, future-dated or over-long message</td><td>Every receiver: window check</td></tr>
+    <tr><td>Expired, edited or retired-suite token</td><td>SDK, switch when inspecting, party B</td></tr>
+    <tr><td>Revoked token issuer or participant</td><td>Every participant that applied the list</td></tr>
+    <tr><td>Forged or replayed break notice</td><td>Every participant: signature and sequence checks</td></tr>
+  </table></div>
+</section>
+
+<section id="bench">
+  <div class="sec-head"><div class="num">13 · BENCHMARKS</div><h2>Measured cost</h2>
+  <p>Median of 200 runs on one core of a shared two-core cloud machine, AWS-LC 4.3.0 in FIPS mode, release build. Each message carries one token and a 512-byte payload. Dedicated hardware is faster.</p></div>
+  <div class="glass pad">
+    <h3>Translate at the switch, the most expensive step (milliseconds)</h3>
+    <div class="bars">
+      <div class="bar"><span>PURE_PQ_512</span><div class="track"><div class="fill" style="width:29.8%"></div></div><span class="v">1.03</span></div>
+      <div class="bar"><span>PURE_PQ_768</span><div class="track"><div class="fill" style="width:40.7%"></div></div><span class="v">1.41</span></div>
+      <div class="bar"><span>HYBRID_ED25519</span><div class="track"><div class="fill" style="width:46.5%"></div></div><span class="v">1.61</span></div>
+      <div class="bar"><span>NIST_HYBRID_P256</span><div class="track"><div class="fill" style="width:49.0%"></div></div><span class="v">1.69</span></div>
+      <div class="bar"><span>PURE_PQ</span><div class="track"><div class="fill" style="width:49.6%"></div></div><span class="v">1.72</span></div>
+      <div class="bar"><span>HYBRID</span><div class="track"><div class="fill" style="width:60.3%"></div></div><span class="v">2.09</span></div>
+      <div class="bar"><span>NIST_HYBRID</span><div class="track"><div class="fill" style="width:80.7%"></div></div><span class="v">2.79</span></div>
+      <div class="bar"><span>NIST_HYBRID_P521</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="v">3.46</span></div>
+    </div>
+  </div>
+  <div style="height:16px"></div>
+  <div class="glass tbl"><table>
+    <tr><th>Profile</th><th>SDK seal</th><th>Route</th><th>Translate</th><th>Party B open</th><th>Bytes</th><th>Bytes without token</th></tr>
+    <tr><td><code>HYBRID</code></td><td>1.59</td><td>1.07</td><td>2.09</td><td>1.20</td><td>22,335</td><td>12,279</td></tr>
+    <tr><td><code>HYBRID_ED25519</code></td><td>1.48</td><td>0.75</td><td>1.61</td><td>0.78</td><td>22,239</td><td>12,183</td></tr>
+    <tr><td><code>NIST_HYBRID</code></td><td>2.15</td><td>1.64</td><td>2.79</td><td>1.50</td><td>26,834</td><td>16,778</td></tr>
+    <tr><td><code>NIST_HYBRID_P256</code></td><td>1.48</td><td>0.86</td><td>1.69</td><td>0.88</td><td>22,272</td><td>12,216</td></tr>
+    <tr><td><code>NIST_HYBRID_P521</code></td><td>2.46</td><td>2.09</td><td>3.46</td><td>1.87</td><td>26,978</td><td>16,922</td></tr>
+    <tr><td><code>PURE_PQ</code></td><td>1.66</td><td>0.83</td><td>1.72</td><td>0.84</td><td>26,445</td><td>16,389</td></tr>
+    <tr><td><code>PURE_PQ_768</code></td><td>1.40</td><td>0.62</td><td>1.41</td><td>0.65</td><td>22,011</td><td>11,955</td></tr>
+    <tr><td><code>PURE_PQ_512</code></td><td>0.98</td><td>0.41</td><td>1.03</td><td>0.53</td><td>19,024</td><td>8,968</td></tr>
+  </table></div>
+  <p style="color:var(--muted);font-size:14px;margin-top:10px">Times in milliseconds. One core handles roughly 300 to 2,500 messages a second per step, and every step is independent per message, so throughput scales with cores. Post-quantum signatures dominate size: each token adds about 10 KB (its delegation, key and two signatures).</p>
+</section>
+
+<section id="dev">
+  <div class="sec-head"><div class="num">14 · FOR DEVELOPERS</div><h2>From first build to production</h2>
+  <p>Needs Rust 1.91 or later, CMake, Go, Perl, Clang and a C compiler to build the AWS-LC FIPS module.</p></div>
+  <div class="codebar"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i>&nbsp;shell</div>
+<pre><span class="k">cd</span> crates/abri-payments-modular
+./scripts/vendor.sh                         <span class="c"># pinned dependencies into vendor/</span>
+cargo test --offline --locked               <span class="c"># unit tests and every flow</span>
+cargo run --offline --example quickstart    <span class="c"># party A to switch to party B</span>
+cargo run --offline --example break_and_fallback
+cargo bench --offline --bench throughput</pre>
+  <div style="height:16px"></div>
+  <div class="codebar"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i>&nbsp;rust</div>
+<pre><span class="k">let</span> rt = <span class="t">Runtime</span>::<span class="f">new</span>(<span class="t">Mode</span>::RequireFips)?;   <span class="c">// refuse to start outside FIPS mode</span>
+<span class="k">let</span> policy = <span class="t">AlgorithmPolicy</span>::<span class="f">new</span>(<span class="t">Profile</span>::NIST_HYBRID, &amp;[<span class="t">Profile</span>::PURE_PQ])?;
+
+<span class="c">// Party A</span>
+<span class="k">let</span> sdk = <span class="t">Sdk</span>::<span class="f">new</span>(<span class="t">Participant</span>::<span class="f">new</span>(<span class="s">"party-a"</span>, <span class="t">Role</span>::Sdk, creds, trust, policy, replay)?, <span class="s">"switch"</span>)?;
+<span class="k">let</span> env = sdk.<span class="f">seal</span>(<span class="s">"party-b"</span>, KIND_PAYMENT, &amp;<span class="t">Message</span> { tokens, payload }, now, <span class="s">600</span>)?;
+
+<span class="c">// Central switch</span>
+<span class="k">let</span> out = switch.<span class="f">forward</span>(&amp;<span class="t">Envelope</span>::<span class="f">from_bytes</span>(&amp;inbound)?, <span class="t">SwitchMode</span>::Translate, now)?;
+
+<span class="c">// Party B</span>
+<span class="k">let</span> opened = party_b.<span class="f">open</span>(&amp;out.envelope, now)?;     <span class="c">// act only after Ok</span>
+
+<span class="c">// Break day, at every participant</span>
+participant.policy.<span class="f">apply</span>(&amp;anchor, &amp;<span class="t">BreakNotice</span>::<span class="f">from_bytes</span>(&amp;notice)?)?;</pre>
+  <div style="height:16px"></div>
+  <div class="grid g4">
+    <div class="glass pad"><h3>1. Check the module</h3><p><code>Runtime::new(Mode::RequireFips)</code> is the first line of <code>main</code>.</p></div>
+    <div class="glass pad"><h3>2. Choose profiles</h3><p>Primary plus a fallback that shares no asymmetric primitive with it. Approved-only: keep <code>nist_approved()</code> profiles.</p></div>
+    <div class="glass pad"><h3>3. Onboard</h3><p>Generate keys locally, send public halves to the operator, bind the returned certificates with <code>Credential::new</code>.</p></div>
+    <div class="glass pad"><h3>4. Distribute trust</h3><p>Pin the root key; apply each revocation list and break notice; persist the last sequence numbers.</p></div>
+    <div class="glass pad"><h3>5. Replay store</h3><p><code>FileReplay</code> with a MAC key from a key store; record <code>head()</code> in monitoring to catch rollback.</p></div>
+    <div class="glass pad"><h3>6. Keys</h3><p>Hold secret keys in hardware or a key store; the sandbox network is for tests and demos only.</p></div>
+    <div class="glass pad"><h3>7. Rehearse</h3><p>Run a break notice and a revocation in staging before you need one.</p></div>
+    <div class="glass pad"><h3>8. Measure</h3><p>Run the benchmark on the target hardware and size switch capacity from it.</p></div>
+  </div>
+</section>
+
+<section id="errors">
+  <div class="sec-head"><div class="num">15 · ERRORS</div><h2>When it refuses, and what to do</h2>
+  <p>Every refusal is a distinct error class with a fixed message.</p></div>
+  <div class="glass tbl"><table>
+    <tr><th>Error</th><th>Most likely cause</th><th>Action</th></tr>
+    <tr><td><code>Policy</code></td><td>A primitive is retired, the suite is not configured, or no profile is shared with the next hop</td><td>Apply the notice and let the policy choose; add a fallback both sides hold; certify the missing suite</td></tr>
+    <tr><td><code>Trust</code></td><td>Window, role, revocation, wrong recipient, wrong destination, or a message that skipped the switch</td><td>Check clocks, certificates and routing</td></tr>
+    <tr><td><code>Verify</code></td><td>A signature, the data key commitment or body authentication failed</td><td>Reject; something changed in transit or the wrong key was used. Do not retry blindly</td></tr>
+    <tr><td><code>Format</code></td><td>Bytes do not decode</td><td>Reject; do not retry</td></tr>
+    <tr><td><code>Replayed</code></td><td>This author and message id were already accepted</td><td>Treat as a duplicate</td></tr>
+    <tr><td><code>Store</code></td><td>Replay store full, locked or unwritable</td><td>Stop accepting and fix storage; the message was not accepted</td></tr>
+    <tr><td><code>NotFips</code></td><td>Module not in FIPS mode</td><td>Do not start</td></tr>
+  </table></div>
+  <div style="height:16px"></div>
+  <div class="glass pad callout"><b>In one line.</b> Pick a hybrid profile you trust, list fallbacks that share as few algorithms with it as possible, keep the root key offline, watch the canary signals, and rehearse one break notice before you need it.</div>
+</section>
+
+<footer><div>
+  <b style="color:var(--ink)">abri-payments-modular 0.1.0 white paper</b> · a fork of Abri by Aarish Bhesania · Apache-2.0 ·
+  <a href="https://github.com/bhesaniaaarish/abri-payments-modular">github.com/bhesaniaaarish/abri-payments-modular</a> · original project <a href="https://github.com/bhesaniaaarish/abri">Abri</a> and its <a href="https://bhesaniaaarish.github.io/abri/whitepaper.html">white paper</a><br>
+  Reference implementation for review. Not audited. The AWS-LC FIPS module is validated; this crate is not.
+</div></footer>
+</div>
+</body>
+</html>
