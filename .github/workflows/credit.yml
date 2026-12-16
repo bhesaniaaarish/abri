@@ -12,8 +12,7 @@ on:
   pull_request_target:
     types: [closed]
 
-permissions:
-  contents: write
+permissions: {}
 
 # Two merges close together must not race on the same file.
 concurrency:
@@ -24,8 +23,10 @@ jobs:
   credit:
     if: github.event.pull_request.merged == true && !endsWith(github.event.pull_request.user.login, '[bot]')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.base.ref }}
       - name: Add the contributor to CONTRIBUTORS.md

@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE))
 
 import check_labels  # noqa: E402
 import credit_contributor as cc  # noqa: E402
+import check_workflows  # noqa: E402
 
 CONTRIBUTORS = (HERE.parent / "CONTRIBUTORS.md").read_text(encoding="utf-8")
 
@@ -77,6 +78,53 @@ class LabelTests(unittest.TestCase):
 
     def test_workspace_is_clean(self):
         self.assertEqual(check_labels.main(["check_labels.py", "all"]), 0)
+
+
+class WorkflowTests(unittest.TestCase):
+    SHA = "11d5960a326750d5838078e36cf38b85af677262"
+
+    def test_floating_refs_are_rejected_and_sha_pins_are_accepted(self):
+        text = (
+            "steps:\n"
+            "  - uses: actions/checkout@v4\n"
+            f"  - uses: actions/checkout@{self.SHA} # v4.4.0\n"
+            "  - uses: ./local-action\n"
+            "  - uses: some/action@main\n"
+            "  - uses: actions/cache@SHA_REQUIRED_cache_v4 # v4\n"
+        )
+        self.assertEqual(
+            list(check_workflows.unpinned(text)),
+            [
+                (2, "actions/checkout@v4"),
+                (5, "some/action@main"),
+                (6, "actions/cache@SHA_REQUIRED_cache_v4"),
+            ],
+        )
+
+    def test_secret_job_needs_the_tag_and_environment_gates(self):
+        bad = (
+            "jobs:\n"
+            "  publish:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - run: cargo publish\n"
+            "        env:\n"
+            "          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}\n"
+        )
+        self.assertEqual(list(check_workflows.ungated_secret_jobs(bad)), ["publish"])
+        tag_only = bad.replace(
+            "    runs-on: ubuntu-latest\n",
+            "    if: github.ref_type == 'tag' && !inputs.dry_run\n    runs-on: ubuntu-latest\n",
+        )
+        self.assertEqual(list(check_workflows.ungated_secret_jobs(tag_only)), ["publish"])
+        good = tag_only.replace(
+            "    runs-on: ubuntu-latest\n",
+            "    runs-on: ubuntu-latest\n    environment: crates-io\n",
+        )
+        self.assertEqual(list(check_workflows.ungated_secret_jobs(good)), [])
+
+    def test_repository_workflows_are_pinned_and_gated(self):
+        self.assertEqual(check_workflows.main(["check_workflows.py"]), 0)
 
 
 if __name__ == "__main__":
