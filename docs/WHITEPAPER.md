@@ -12,6 +12,8 @@
 | Date | 14 December 2026 |
 | Reference implementation | Rust workspace, Apache-2.0 |
 
+**Fork for payment messaging.** [abri-payments-modular](https://github.com/bhesaniaaarish/abri-payments-modular) is a fork of Abri by the same author for post-quantum payment messaging between parties through a central switch, with third-party token issuers, on the FIPS 140-3 validated AWS-LC module. Its white paper is [here](https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/docs/payments/index.html) (illustrated), with the [full text](https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/crates/abri-payments-modular/docs/WHITEPAPER.md).
+
 The architecture is named Abri (French for shelter, as in *abri antiatomique*, a fallout shelter); the text also calls it "the design". Its code identifier is `abri` and its domain-separation labels start with `ABRI-`.
 
 ## Abri at a glance
