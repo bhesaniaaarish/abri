@@ -269,6 +269,7 @@ pub struct Expect {
     require_signer: bool,
     allow_first_contact: bool,
     record_store: Option<Arc<dyn crate::replay::RecordReplayStore>>,
+    report_replay: bool,
 }
 
 impl core::fmt::Debug for Expect {
@@ -295,6 +296,7 @@ impl core::fmt::Debug for Expect {
             .field("require_signer", &self.require_signer)
             .field("allow_first_contact", &self.allow_first_contact)
             .field("record_unseen", &self.record_store.is_some())
+            .field("report_replay", &self.report_replay)
             .finish()
     }
 }
@@ -310,6 +312,7 @@ impl Expect {
             require_signer: false,
             allow_first_contact: false,
             record_store: None,
+            report_replay: false,
         }
     }
 
@@ -363,6 +366,17 @@ impl Expect {
     /// store ([`Engine::with_record_replay_store`]) when no store is given here.
     pub fn record_unseen(mut self, store: Arc<dyn crate::replay::RecordReplayStore>) -> Self {
         self.record_store = Some(store);
+        self
+    }
+
+    /// Reports a replayed single-use record as [`Error::Replayed`] instead of the single
+    /// [`Error::OpenFailed`]. The verdict is given only for a record that fully authenticates
+    /// (key commitment, content signature and every chunk): before authentication a replayed
+    /// identifier is not revealed, so an unauthenticated prober learns nothing about replay
+    /// state. Off by default. Affects [`Engine::open`] and [`Engine::open_with`] only.
+    #[must_use]
+    pub fn report_replay(mut self, on: bool) -> Self {
+        self.report_replay = on;
         self
     }
 
@@ -695,10 +709,16 @@ pub(crate) struct ReplayGuard {
     id: [u8; 16],
     expires_at: u64,
     now: u64,
+    /// The identifier was already seen and the expectation asked for a replay report: the
+    /// refusal is deferred until the record has authenticated.
+    already_seen: bool,
 }
 
 impl ReplayGuard {
     pub(crate) fn commit(&self) -> Result<()> {
+        if self.already_seen {
+            return Err(Error::Replayed);
+        }
         self.store.commit(self.id, self.expires_at, self.now)
     }
 }
@@ -1280,6 +1300,20 @@ impl Engine {
         Error::OpenFailed
     }
 
+    /// Like [`Engine::failed`] for a byte open: when `expect` asked for a replay report, an
+    /// [`Error::Replayed`] passes through (still logged). Inside `open_inner` that variant is
+    /// produced only after full authentication when the report is on (see
+    /// [`Expect::report_replay`] and `open_checks`), so this is not a pre-authentication oracle.
+    fn failed_open(&self, e: Error, expect: &Expect) -> Error {
+        if expect.report_replay && e == Error::Replayed {
+            if let Some(log) = &self.failure_log {
+                log(&e);
+            }
+            return Error::Replayed;
+        }
+        self.failed(e)
+    }
+
     fn policy_read(&self) -> std::sync::RwLockReadGuard<'_, Policy> {
         self.policy.read().unwrap_or_else(|e| e.into_inner())
     }
@@ -1839,7 +1873,7 @@ impl Engine {
         expect: &Expect,
     ) -> Result<Opened> {
         self.open_inner(identity, envelope, aad, expect, false)
-            .map_err(|e| self.failed(e))
+            .map_err(|e| self.failed_open(e, expect))
     }
 
     /// Opens an envelope that uses a Compromised algorithm, for the migration orchestrator only.
@@ -2212,7 +2246,13 @@ impl Engine {
             (None, false) => return Ok(None),
         };
         let id = loc.parsed.record_id();
-        if store.seen(&id, now)? {
+        // A custom store must not be able to inject a pre-authentication `Replayed` from
+        // `seen`; only the store's answer `true` is a replay verdict.
+        let seen = store.seen(&id, now).map_err(|e| match e {
+            Error::Replayed => Error::ReplayStore("seen returned a replay error"),
+            other => other,
+        })?;
+        if seen && !expect.report_replay {
             return Err(Error::Replayed);
         }
         // Kept until the record can no longer be opened, and never less than the intent's own
@@ -2231,6 +2271,7 @@ impl Engine {
             id,
             expires_at,
             now,
+            already_seen: seen,
         }))
     }
 

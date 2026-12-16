@@ -88,7 +88,7 @@ pub use epoch::{
     EpochCommit, SenderCadence, DEFAULT_RETAINED_EPOCHS, DEFAULT_STEP_PERIOD_SECS,
     DEFAULT_TRANSIT_SECS, MAX_COMMIT_STEP, MAX_EPOCH_BEHIND, MIN_COMMIT_INTERVAL_SECS,
 };
-pub use error::{Error, Result};
+pub use error::{Error, ErrorClass, Result};
 pub use fields::{padded_len, BlindIndex, BlindIndexKey, FieldPadding, FieldRef, Normalizer};
 pub use guarantee::Guarantee;
 pub use honey::{detection_probability, HoneyAlert, HoneyLedger};

@@ -806,6 +806,8 @@ fn header_matches_the_library() {
         ("ABRI_ERR_INTERNAL", ABRI_ERR_INTERNAL),
         ("ABRI_ERR_IO", ABRI_ERR_IO),
         ("ABRI_ERR_BUFFER", ABRI_ERR_BUFFER),
+        ("ABRI_ERR_REPLAY", ABRI_ERR_REPLAY),
+        ("ABRI_OPEN_REPORT_REPLAY", ABRI_OPEN_REPORT_REPLAY),
         ("ABRI_ERR_ROLLBACK", ABRI_ERR_ROLLBACK),
         ("ABRI_PROFILE_COMPACT", ABRI_PROFILE_COMPACT),
         ("ABRI_PROFILE_DEFAULT", ABRI_PROFILE_DEFAULT),
@@ -1983,5 +1985,83 @@ fn c_api_single_use_needs_a_durable_store_and_opens_once_across_engines() {
         abri_identity_free(bank);
         abri_identity_free(payer);
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Opens with `abri_open_signed` and explicit flags (the `open_signed` helper passes 0).
+fn open_signed_flags(
+    e: *const abri_engine,
+    id: *const abri_identity,
+    env: &[u8],
+    intents: &str,
+    flags: c_int,
+    signers: &[&[u8]],
+) -> (c_int, Vec<u8>) {
+    let list = slices(signers);
+    let intents = std::ffi::CString::new(intents).unwrap();
+    let mut out = EMPTY;
+    let mut signer = EMPTY;
+    // SAFETY: valid pointers and lengths; the signer list is not empty.
+    let rc = unsafe {
+        abri_open_signed(
+            e,
+            id,
+            env.as_ptr(),
+            env.len(),
+            ptr::null(),
+            0,
+            intents.as_ptr(),
+            flags,
+            list.as_ptr(),
+            list.len(),
+            &mut out,
+            &mut signer,
+        )
+    };
+    let _ = take(&mut signer);
+    (rc, take(&mut out))
+}
+
+#[test]
+fn replayed_single_use_record_has_a_distinct_opt_in_status() {
+    assert_ne!(ABRI_ERR_REPLAY, ABRI_ERR_INTERNAL);
+    assert_ne!(ABRI_ERR_REPLAY, ABRI_ERR_IO);
+    assert_ne!(ABRI_ERR_REPLAY, ABRI_ERR_CRYPTO);
+    let (bank, peer) = linked(b"bank-replay");
+    // payment-otp is single-use, so its records open only on an engine with a durable store
+    // (FIX-H1).
+    let dir = std::env::temp_dir().join(format!("abri-ffi-m12-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let e = engine_with_store(bank, &dir.join("replay.store"));
+    let payer = identity(ABRI_PROFILE_COMPACT, b"payer-replay");
+    let payer_bundle = public(payer);
+
+    // payment-otp is signed and single-use (preset.rs:91-96).
+    let (rc, env) = seal_signed(e, payer, &peer, "payment-otp", b"123456");
+    assert_eq!(rc, ABRI_OK, "{}", msg());
+
+    // Without the flag nothing changes: first open succeeds, the replay is ABRI_ERR_CRYPTO.
+    let (rc, pt) = open_signed_flags(e, bank, &env, "payment-otp", 0, &[&payer_bundle]);
+    assert_eq!(rc, ABRI_OK, "{}", msg());
+    assert_eq!(pt, b"123456");
+    let (rc, pt) = open_signed_flags(e, bank, &env, "payment-otp", 0, &[&payer_bundle]);
+    assert_eq!(rc, ABRI_ERR_CRYPTO, "{}", msg());
+    assert!(pt.is_empty());
+
+    // With the flag, the authenticated replay is ABRI_ERR_REPLAY and releases nothing.
+    let flags = ABRI_OPEN_REPORT_REPLAY;
+    let (rc, pt) = open_signed_flags(e, bank, &env, "payment-otp", flags, &[&payer_bundle]);
+    assert_eq!(rc, ABRI_ERR_REPLAY, "{}", msg());
+    assert!(pt.is_empty());
+
+    // A tampered copy of the same record (same record identifier, broken last chunk) does not
+    // authenticate, so it must not reveal the replay state even with the flag.
+    let mut forged = env.clone();
+    let last = forged.len() - 1;
+    forged[last] ^= 1;
+    let (rc, pt) = open_signed_flags(e, bank, &forged, "payment-otp", flags, &[&payer_bundle]);
+    assert_eq!(rc, ABRI_ERR_CRYPTO, "{}", msg());
+    assert!(pt.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }

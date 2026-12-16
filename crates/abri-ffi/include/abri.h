@@ -76,6 +76,13 @@ extern "C" {
  */
 #define ABRI_ERR_BUFFER (-10)
 /**
+ * An authenticated single-use record was already opened. Returned only by abri_open,
+ * abri_open_ex, abri_open_signed and abri_open_signed_ex, and only when flags has
+ * ABRI_OPEN_REPORT_REPLAY; otherwise a replay is ABRI_ERR_CRYPTO. Streams and sessions never
+ * return it.
+ */
+#define ABRI_ERR_REPLAY (-11)
+/**
  * A call failed after writing to a regular-file out_fd, and the output could not be restored to
  * its length and offset at the call. The file holds partial output and must be discarded; the
  * error message also names the original failure.
@@ -104,6 +111,13 @@ extern "C" {
  * is set.
  */
 #define ABRI_OPEN_ALLOW_FIRST_CONTACT 1
+/**
+ * Open flag: report a replayed single-use record as ABRI_ERR_REPLAY instead of ABRI_ERR_CRYPTO.
+ * The report is given only for a record that fully authenticates (key commitment, content
+ * signature and every chunk), so an unauthenticated sender learns nothing about replay state.
+ * It has an effect on the record opens only.
+ */
+#define ABRI_OPEN_REPORT_REPLAY 2
 
 /**
  * Length of an encoded relationship secret: identifier (16), epoch (8), pair (64) and
@@ -372,9 +386,11 @@ int abri_seal(const abri_engine *engine, const abri_slice *peers, size_t peer_co
  * Opens an envelope with an identity. The receiver states what it expects: intents is a
  * NUL-terminated, comma-separated list of the intents it accepts (for example "payment-otp" or
  * "compact,default"); an envelope of any other intent is refused before any key operation.
- * flags is 0 or ABRI_OPEN_ALLOW_FIRST_CONTACT. Nothing is written to *out unless the whole
- * envelope authenticates. Every opening failure returns ABRI_ERR_CRYPTO with the same message,
- * so that the reason is not revealed to a sender. The plaintext buffer is secret material:
+ * flags is 0 or a combination of ABRI_OPEN_ALLOW_FIRST_CONTACT and ABRI_OPEN_REPORT_REPLAY.
+ * Nothing is written to *out unless the whole envelope authenticates. Every opening failure
+ * returns ABRI_ERR_CRYPTO with the same message, so that the reason is not revealed to a
+ * sender; the one exception is an authenticated replay of a single-use record when flags has
+ * ABRI_OPEN_REPORT_REPLAY, which returns ABRI_ERR_REPLAY. The plaintext buffer is secret material:
  * release it with abri_buffer_free.
  */
 int abri_open(const abri_engine *engine, const abri_identity *identity, const uint8_t *envelope,

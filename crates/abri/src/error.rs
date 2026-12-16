@@ -189,5 +189,82 @@ pub enum Error {
     },
 }
 
+/// The coarse status class of an [`Error`], one per status code of the C API. Every variant of
+/// [`Error`] is classified by [`Error::class`] with no wildcard, so adding a variant forces a
+/// decision here. Deliberately not `#[non_exhaustive]`: bindings match it exhaustively.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorClass {
+    /// Malformed input.
+    Format,
+    /// Invalid or inconsistent argument.
+    Argument,
+    /// A length or size limit was exceeded.
+    Length,
+    /// Reading or writing failed.
+    Io,
+    /// A streamed open needed a larger buffer than allowed.
+    Buffer,
+    /// A cryptographic or authentication check failed (including every collapsed open failure).
+    Crypto,
+    /// The policy or trust anchor refuses the request.
+    Policy,
+    /// An authenticated single-use record was already opened.
+    Replay,
+    /// Any other failure, and the warning or event variants that are never returned as failures.
+    Internal,
+}
+
+impl Error {
+    /// The status class of this error. Exhaustive by construction (no wildcard arm).
+    #[must_use]
+    pub fn class(&self) -> ErrorClass {
+        match self {
+            Self::Format(_) | Self::PasswordFormat => ErrorClass::Format,
+            Self::InvalidArgument(_) | Self::Parameters(_) => ErrorClass::Argument,
+            Self::TooLarge | Self::StreamTooLarge => ErrorClass::Length,
+            Self::Io(_) => ErrorClass::Io,
+            Self::BufferLimit => ErrorClass::Buffer,
+            Self::Core(_)
+            | Self::Envelope(_)
+            | Self::Kel(_)
+            | Self::BadSignature
+            | Self::EpochPassed
+            | Self::StreamMismatch
+            | Self::Unlock
+            | Self::OpenFailed
+            | Self::EpochTooFar
+            | Self::KeyCheckValue
+            | Self::NotExpected(_)
+            | Self::UnknownRelationship
+            | Self::ProfileMismatch
+            | Self::Handshake(_)
+            | Self::SealedInFuture
+            | Self::PastHorizon => ErrorClass::Crypto,
+            Self::Policy(_)
+            | Self::Anchor(_)
+            | Self::OperationalRefused
+            | Self::Rollback
+            | Self::NoRecipient
+            | Self::MissingKey(_)
+            | Self::MissingIdentityKey(_)
+            | Self::NoSecret
+            | Self::BundleExpired
+            | Self::RelationshipExists
+            | Self::NoEngine(_)
+            | Self::SignatureRequired => ErrorClass::Policy,
+            Self::Replayed => ErrorClass::Replay,
+            // Store full or unwritable is an operational fault, not a replay: an operator must
+            // be able to alert on it separately from "already used".
+            Self::ReplayStore(_)
+            | Self::Ops(_)
+            | Self::PasswordHash(_)
+            | Self::Clock
+            | Self::WeakSetting(_)
+            | Self::TimeAnomaly { .. }
+            | Self::AdvisoryWithdrawn { .. } => ErrorClass::Internal,
+        }
+    }
+}
+
 /// Result type that uses [`Error`].
 pub type Result<T> = core::result::Result<T, Error>;

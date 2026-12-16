@@ -67,6 +67,11 @@ pub const ABRI_ERR_IO: c_int = -9;
 /// Open into a file (`abri_open_stream_to_path`), from a seekable descriptor (`abri_open_fd`), or
 /// raise the limit.
 pub const ABRI_ERR_BUFFER: c_int = -10;
+/// An authenticated single-use record was already opened. Returned only by the record opens
+/// (`abri_open`, `abri_open_ex`, `abri_open_signed`, `abri_open_signed_ex`) and only when the
+/// caller passes [`ABRI_OPEN_REPORT_REPLAY`]; otherwise a replay is `ABRI_ERR_CRYPTO` like every
+/// other opening failure. Streams and sessions never return it.
+pub const ABRI_ERR_REPLAY: c_int = -11;
 /// A call failed after writing to a regular-file `out_fd`, and the output could not be restored
 /// to its length and offset at the call (truncation, `fstat` or seek failed). The file holds
 /// partial output and must be discarded. The message names the original failure as well.
@@ -90,6 +95,11 @@ pub const ABRI_PASSWORD_LIGHT: c_int = 1;
 /// Open flag: accept a first-contact wrap (one woven without a relationship secret, which anyone
 /// holding the receiver's public bundle can produce). Refused unless this flag is set.
 pub const ABRI_OPEN_ALLOW_FIRST_CONTACT: c_int = 1;
+/// Open flag: report a replayed single-use record as [`ABRI_ERR_REPLAY`] instead of
+/// `ABRI_ERR_CRYPTO`. The report is given only for a record that fully authenticates, so an
+/// unauthenticated sender learns nothing. Accepted by every call that takes open flags; it has
+/// an effect on the record opens only.
+pub const ABRI_OPEN_REPORT_REPLAY: c_int = 2;
 
 /// Length of an encoded relationship secret: relationship identifier (16), epoch (8), pair (64)
 /// and relationship root (64).
@@ -246,39 +256,16 @@ fn fail(code: c_int, msg: impl Into<String>) -> Fail {
 }
 
 fn map_error(e: abri::Error) -> Fail {
-    let code = match &e {
-        abri::Error::Format(_) | abri::Error::PasswordFormat => ABRI_ERR_FORMAT,
-        abri::Error::InvalidArgument(_) | abri::Error::Parameters(_) => ABRI_ERR_ARGUMENT,
-        abri::Error::TooLarge | abri::Error::StreamTooLarge => ABRI_ERR_LENGTH,
-        abri::Error::Io(_) => ABRI_ERR_IO,
-        abri::Error::BufferLimit => ABRI_ERR_BUFFER,
-        abri::Error::OpenFailed
-        | abri::Error::EpochTooFar
-        | abri::Error::KeyCheckValue
-        | abri::Error::NotExpected(_)
-        | abri::Error::UnknownRelationship
-        | abri::Error::ProfileMismatch
-        | abri::Error::Handshake(_) => ABRI_ERR_CRYPTO,
-        abri::Error::Policy(_)
-        | abri::Error::Replayed
-        | abri::Error::RelationshipExists
-        | abri::Error::NoEngine(_)
-        | abri::Error::Anchor(_)
-        | abri::Error::OperationalRefused
-        | abri::Error::NoRecipient
-        | abri::Error::NoSecret
-        | abri::Error::Rollback
-        | abri::Error::BundleExpired
-        | abri::Error::MissingKey(_)
-        | abri::Error::MissingIdentityKey(_) => ABRI_ERR_POLICY,
-        abri::Error::Core(_)
-        | abri::Error::Envelope(_)
-        | abri::Error::BadSignature
-        | abri::Error::EpochPassed
-        | abri::Error::StreamMismatch
-        | abri::Error::Kel(_)
-        | abri::Error::Unlock => ABRI_ERR_CRYPTO,
-        _ => ABRI_ERR_INTERNAL,
+    let code = match e.class() {
+        abri::ErrorClass::Format => ABRI_ERR_FORMAT,
+        abri::ErrorClass::Argument => ABRI_ERR_ARGUMENT,
+        abri::ErrorClass::Length => ABRI_ERR_LENGTH,
+        abri::ErrorClass::Io => ABRI_ERR_IO,
+        abri::ErrorClass::Buffer => ABRI_ERR_BUFFER,
+        abri::ErrorClass::Crypto => ABRI_ERR_CRYPTO,
+        abri::ErrorClass::Policy => ABRI_ERR_POLICY,
+        abri::ErrorClass::Replay => ABRI_ERR_REPLAY,
+        abri::ErrorClass::Internal => ABRI_ERR_INTERNAL,
     };
     fail(code, e.to_string())
 }
@@ -446,7 +433,7 @@ fn peer_from_bytes(raw: &[u8]) -> Result<PeerBundle, Fail> {
 
 /// Builds the receiver's expectation from a comma-separated list of intent names and flags.
 fn expectation(intents: &str, flags: c_int) -> Result<Expect, Fail> {
-    if flags & !ABRI_OPEN_ALLOW_FIRST_CONTACT != 0 {
+    if flags & !(ABRI_OPEN_ALLOW_FIRST_CONTACT | ABRI_OPEN_REPORT_REPLAY) != 0 {
         return Err(fail(ABRI_ERR_ARGUMENT, "unknown open flag"));
     }
     let names: Vec<&str> = intents
@@ -460,7 +447,9 @@ fn expectation(intents: &str, flags: c_int) -> Result<Expect, Fail> {
             "expected intents: give at least one intent name",
         ));
     }
-    Ok(Expect::intents(&names).allow_first_contact(flags & ABRI_OPEN_ALLOW_FIRST_CONTACT != 0))
+    Ok(Expect::intents(&names)
+        .allow_first_contact(flags & ABRI_OPEN_ALLOW_FIRST_CONTACT != 0)
+        .report_replay(flags & ABRI_OPEN_REPORT_REPLAY != 0))
 }
 
 /// Builds the expectation of a record open and refuses a single-use expected intent unless the
