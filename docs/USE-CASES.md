@@ -146,6 +146,19 @@ A long-running service never has to renew anything by hand.
 
 A payer app sends a one-time password to the beneficiary bank through a payment switch. Intent `payment-otp`: profile Compact, secrecy lifetime 1 day, first contact refused, content signature mandatory, single use, three cascade layers and padding to buckets. The payer signs every OTP (`seal_signed`; `seal` refuses the intent with `Error::SignatureRequired`), and every receiver names the payer as signer (`Expect::signed_by`; an expectation without a signer is refused), so the bank's guarantee that the OTP is the payer's does not rest on the switch. Each OTP record opens once per receiver: the engine keeps the record identifiers of `payment-otp` in its record replay store (`Engine::with_record_replay_store`, in memory by default), or the receiver names a store with `Expect::record_unseen` (for example a `FileRecordReplayStore` shared by restarts, or a database implementation of `RecordReplayStore`). The longer-lived `payment-instruction` intent is Default. Payment status notices that carry no credential use `payment-notice` (Compact, 1 day, first contact, unsigned, not single use).
 
+> This guarantee holds for Pattern (a) and Pattern (b) only. It does **not** hold for
+> `reencrypt`, which decrypts and re-seals: the payer's detached content signature covers the
+> inbound record and cannot verify against the outbound one, so the outbound record is signed by
+> the relay or by nobody. A relay that re-encrypts provides hop-by-hop authentication only, and
+> the bank's assurance becomes "the switch attests", not "the payer signed". `reencrypt` refuses a
+> signed inbound record unless the outbound associated data begins with the declared hop
+> `abri-relay:` followed by the 64-byte envelope digest of the inbound record, `:`, and the
+> inbound 64-byte signer key identifier (build it with `abri_ops::rewrap::relay_hop_aad`), keeps
+> the inbound intent, does not lower the cascade layers, and does not name the payer as signer.
+> The declared hop is authenticated but not stored in the record: the bank must be given the
+> same bytes to open it and can only confirm them against its own records. It is a convention,
+> not a cryptographic proof. Use Pattern (a) or (b) whenever the bank must verify the payer.
+
 ### Pattern (a): end to end, the switch relays unread
 
 ```mermaid

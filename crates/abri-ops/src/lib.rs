@@ -35,5 +35,7 @@ pub use census::{envelope_digest, CensusEntry, Ledger, Profile, Status};
 pub use error::{Error, Result};
 pub use evidence::{ArchiveTimestamp, Archiver, EvidenceRecord, HashScheme, StampKind};
 pub use migration::{verify_chain, MigrationKind, MigrationRecord};
-pub use rewrap::{reencrypt, rewrap, rewrap_remask, HopRewrapper, Rewrapped};
+pub use rewrap::{
+    reencrypt, relay_hop_aad, rewrap, rewrap_remask, HopRewrapper, Rewrapped, RELAY_HOP_PREFIX,
+};
 pub use shred::{shred, ErasureRecord, SubjectKeys};

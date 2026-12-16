@@ -23,7 +23,10 @@
 //! wrap binding (body digest, recipients digest, strand ciphertexts, relationship and epoch) is
 //! computed in one place.
 
-use abri_envelope::{inspect, open, parse, seal, OpenRecipient, PolicyView, Recipient, SealParams};
+use abri_envelope::{
+    inspect, open, parse, seal, OpenRecipient, PolicyView, Recipient, RecordInfo, SealParams,
+    FLAG_SIGNED,
+};
 
 use crate::census::envelope_digest;
 use crate::error::{Error, Result};
@@ -140,6 +143,78 @@ impl<'a> HopRewrapper<'a> {
     }
 }
 
+/// Prefix of the declared hop that [`reencrypt`] requires in the outbound associated data when
+/// the inbound record is signed.
+pub const RELAY_HOP_PREFIX: &[u8] = b"abri-relay:";
+
+/// Cascade layer count recorded for a `SealParams::layers` of 0 (the two-layer default; see
+/// `SealParams::layers` in `abri_envelope`).
+const DEFAULT_LAYERS: u8 = 2;
+
+/// Builds the declared hop for re-encrypting `inbound`:
+/// `abri-relay:` || envelope digest of `inbound` (64 bytes) || `:` || inbound signer key
+/// identifier (64 bytes, empty for an unsigned record).
+///
+/// A relay that re-encrypts a signed record must begin the outbound `SealParams::aad` with these
+/// bytes; it may append its own context after them. The bytes are authenticated with every
+/// chunk of the outbound record but are not stored in it: the receiver must be given them to
+/// open the record. This is a convention that records the hop, not a proof that the original
+/// sender signed the content.
+///
+/// # Errors
+///
+/// Returns an error for a malformed record.
+pub fn relay_hop_aad(inbound: &[u8]) -> Result<Vec<u8>> {
+    let info = inspect(inbound)?;
+    Ok(hop_bytes(inbound, &info))
+}
+
+fn hop_bytes(inbound: &[u8], info: &RecordInfo) -> Vec<u8> {
+    let digest = envelope_digest(inbound);
+    let mut hop = Vec::with_capacity(RELAY_HOP_PREFIX.len() + digest.len() + 1 + info.sender.len());
+    hop.extend_from_slice(RELAY_HOP_PREFIX);
+    hop.extend_from_slice(&digest);
+    hop.push(b':');
+    hop.extend_from_slice(&info.sender);
+    hop
+}
+
+/// Refuses a silent re-badge of a signed inbound record. Runs before any key operation.
+fn check_declared_hop(record: &[u8], old: &RecordInfo, params: &SealParams<'_>) -> Result<()> {
+    if old.flags & FLAG_SIGNED == 0 {
+        return Ok(());
+    }
+    let hop = hop_bytes(record, old);
+    if !params.aad.starts_with(&hop) {
+        return Err(Error::InvalidArgument(
+            "re-encrypting a signed record discards the sender's signature; begin the AAD with \
+             the declared hop (abri-relay:<inbound-digest>:<inbound-signer>, see relay_hop_aad) \
+             or use rewrap",
+        ));
+    }
+    if params.intent != old.intent {
+        return Err(Error::InvalidArgument(
+            "re-encrypting a signed record must keep its intent",
+        ));
+    }
+    let out_layers = if params.layers == 0 {
+        DEFAULT_LAYERS
+    } else {
+        params.layers
+    };
+    if out_layers < old.layers {
+        return Err(Error::InvalidArgument(
+            "re-encrypting a signed record must not lower its cascade layers",
+        ));
+    }
+    if params.sender == old.sender.as_slice() {
+        return Err(Error::InvalidArgument(
+            "re-encrypting a signed record must not name the original sender as signer",
+        ));
+    }
+    Ok(())
+}
+
 /// Re-keys a record: opens it and seals the plaintext again under a fresh data key pair and a
 /// fresh record identifier. `old_aad` opens the old record; `params.aad` seals the new one.
 ///
@@ -153,10 +228,20 @@ impl<'a> HopRewrapper<'a> {
 /// intent, and a caller that calls `abri_envelope::open` and `abri_envelope::seal` directly is
 /// not checked.
 ///
+/// This is hop-by-hop, not end to end: the content signature of a signed inbound record covers
+/// that record only and cannot verify against the output, which is signed by the relay (when
+/// `params.sender` names it and the caller signs) or by nobody. For a signed inbound record the
+/// call therefore requires that `params.aad` begins with [`relay_hop_aad`] of the inbound
+/// record, that `params.intent` equals the inbound intent, that the cascade layers are not
+/// lowered, and that `params.sender` is not the inbound signer. Use [`rewrap`] or
+/// [`HopRewrapper`] when the receiver must verify the original sender.
+///
 /// # Errors
 ///
 /// Returns [`Error::InvalidArgument`] when `old_intent` does not name the record's intent or is
-/// single-use, and an error when opening or sealing fails. The intent checks run before any key
+/// single-use, or when a signed inbound record is re-encrypted without the declared hop or with
+/// a changed intent, lowered layers or the inbound signer as sender, and an error when opening
+/// or sealing fails. The intent checks run before any key
 /// operation, so a refused record is never decrypted.
 #[allow(clippy::too_many_arguments)]
 pub fn reencrypt(
@@ -180,6 +265,7 @@ pub fn reencrypt(
             "re-encryption cannot keep single-use: it mints a new record identifier; use rewrap, which keeps the identifier",
         ));
     }
+    check_declared_hop(record, &old, params)?;
     let plaintext = open(record, old_aad, me, now, policy)?;
     let new_record = seal(&plaintext, params, recipients, policy)?;
     let new = inspect(&new_record)?;

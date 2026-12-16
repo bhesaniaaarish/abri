@@ -1372,3 +1372,128 @@ fn reencrypt_refuses_a_single_use_intent() {
         &pt[..]
     );
 }
+
+#[test]
+fn reencrypt_of_a_signed_record_requires_a_declared_hop() {
+    let alice = Party::new(&COMPACT);
+    let bob = Party::new(&WIDE);
+    let secret = KeyPair::random().unwrap();
+    let pt = plaintext(200);
+    let ea = alice.enc();
+    let payer = [7u8; 64];
+    // A signed inbound record: a 64-byte sender sets FLAG_SIGNED (seal checks shape only).
+    let inbound = seal(
+        &pt,
+        &SealParams {
+            sender: &payer,
+            ..params(1)
+        },
+        &[Recipient {
+            id: b"alice",
+            secret: Some(sref(&secret)),
+            strands: &ea,
+        }],
+        &AllowAll,
+    )
+    .unwrap();
+    assert_ne!(inspect(&inbound).unwrap().flags & abri_envelope::FLAG_SIGNED, 0);
+    let other = seal_to(&pt, b"alice", &alice, Some(&secret), 1);
+
+    let mut hop = b"abri-relay:".to_vec();
+    hop.extend_from_slice(&envelope_digest(&inbound));
+    hop.push(b':');
+    hop.extend_from_slice(&payer);
+    let mut wrong_digest = b"abri-relay:".to_vec();
+    wrong_digest.extend_from_slice(&envelope_digest(&other));
+    wrong_digest.push(b':');
+    wrong_digest.extend_from_slice(&payer);
+
+    let da = alice.dec();
+    let me = OpenRecipient {
+        id: b"alice",
+        secret: Some(os(&secret)),
+        strands: &da,
+    };
+    let eb = bob.enc();
+    let to_bob = [Recipient {
+        id: b"bob",
+        secret: None,
+        strands: &eb,
+    }];
+    let refused = |p: &SealParams<'_>| {
+        matches!(
+            reencrypt(&inbound, b"ctx", &me, 2, p, &to_bob, &AllowAll, &storage_intent()),
+            Err(abri_ops::Error::InvalidArgument(_))
+        )
+    };
+
+    // No declared hop.
+    assert!(refused(&SealParams { aad: b"new-ctx", ..params(2) }));
+    // Bare prefix only.
+    assert!(refused(&SealParams { aad: b"abri-relay:", ..params(2) }));
+    // Declared hop of a different record.
+    assert!(refused(&SealParams { aad: &wrong_digest, ..params(2) }));
+    // Exact hop, but the intent is re-badged.
+    assert!(refused(&SealParams {
+        aad: &hop,
+        intent: "payment-notice",
+        ..params(2)
+    }));
+    // Exact hop, but the cascade is lowered (inbound 3 layers).
+    let inbound3 = seal(
+        &pt,
+        &SealParams {
+            sender: &payer,
+            layers: 3,
+            ..params(1)
+        },
+        &[Recipient {
+            id: b"alice",
+            secret: Some(sref(&secret)),
+            strands: &ea,
+        }],
+        &AllowAll,
+    )
+    .unwrap();
+    let mut hop3 = b"abri-relay:".to_vec();
+    hop3.extend_from_slice(&envelope_digest(&inbound3));
+    hop3.push(b':');
+    hop3.extend_from_slice(&payer);
+    assert!(matches!(
+        reencrypt(
+            &inbound3,
+            b"ctx",
+            &me,
+            2,
+            &SealParams { aad: &hop3, layers: 2, ..params(2) },
+            &to_bob,
+            &AllowAll,
+            &storage_intent()
+        ),
+        Err(abri_ops::Error::InvalidArgument(_))
+    ));
+    // Exact hop, but the relay names the payer as signer of the outbound record.
+    assert!(refused(&SealParams {
+        aad: &hop,
+        sender: &payer,
+        ..params(2)
+    }));
+
+    // Exact hop with relay context appended: accepted, and the record opens only under it.
+    let mut declared = hop.clone();
+    declared.extend_from_slice(b"|switch-ctx");
+    let r = reencrypt(
+        &inbound,
+        b"ctx",
+        &me,
+        2,
+        &SealParams { aad: &declared, ..params(2) },
+        &to_bob,
+        &AllowAll,
+        &storage_intent(),
+    )
+    .unwrap();
+    assert_eq!(inspect(&r.record).unwrap().flags & abri_envelope::FLAG_SIGNED, 0);
+    assert_eq!(&*open_as(&r.record, &declared, b"bob", None, &bob).unwrap(), &pt[..]);
+    assert!(open_as(&r.record, b"new-ctx", b"bob", None, &bob).is_err());
+}
