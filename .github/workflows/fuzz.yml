@@ -31,6 +31,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Fetch the fuzz-only dependencies
+        # The repository vendors the workspace graph only. libfuzzer-sys and arbitrary are not
+        # in it, so this job vendors the fuzz graph (pinned by fuzz/Cargo.lock) into the runner's
+        # temporary directory and points this checkout's source replacement at it.
+        run: |
+          (cd "$RUNNER_TEMP" && cargo vendor --locked --manifest-path "$GITHUB_WORKSPACE/fuzz/Cargo.toml" fuzz-vendor >/dev/null)
+          sed -i "s|^directory = .*|directory = \"$RUNNER_TEMP/fuzz-vendor\"|" .cargo/config.toml
       - name: Check
         run: cargo check --manifest-path fuzz/Cargo.toml --bins --locked
 
@@ -48,6 +55,13 @@ jobs:
         run: |
           rustup toolchain install nightly --profile minimal
           cargo +nightly install cargo-fuzz --locked
+      - name: Fetch the fuzz-only dependencies
+        # The repository vendors the workspace graph only. libfuzzer-sys and arbitrary are not
+        # in it, so this job vendors the fuzz graph (pinned by fuzz/Cargo.lock) into the runner's
+        # temporary directory and points this checkout's source replacement at it.
+        run: |
+          (cd "$RUNNER_TEMP" && cargo vendor --locked --manifest-path "$GITHUB_WORKSPACE/fuzz/Cargo.toml" fuzz-vendor >/dev/null)
+          sed -i "s|^directory = .*|directory = \"$RUNNER_TEMP/fuzz-vendor\"|" .cargo/config.toml
       - name: Restore and save the grown corpus
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
