@@ -60,6 +60,9 @@ use crate::guarantee::Guarantee;
 use crate::identity::Identity;
 use crate::sink::{FileSink, OpenSink};
 use abri_policy::AuthMode;
+/// The refusal for a seal that needs the three-layer cascade on the streaming path.
+const STREAM_THREE_LAYER_REFUSED: &str = "this seal requires the three-layer cascade, which the \
+     streaming format does not carry; seal it as a byte record (drop --stream)";
 
 /// The key that makes the head and content signatures of a streamed envelope.
 #[derive(Clone, Copy)]
@@ -319,11 +322,29 @@ impl Engine {
         let it = policy
             .intent(intent)
             .ok_or_else(|| PolicyError::UnknownIntent(intent.to_string()))?;
+        // The streaming format carries two cascade layers and only two (`parse_stream_head`
+        // refuses any other count). An intent whose own profile or name requires three is a
+        // byte-record intent: refuse it before anything else, so that an unsigned `payment-otp`
+        // stream gets this actionable error rather than `SignatureRequired`.
+        if super::cascade_layers(it.profile, intent) == abri_envelope::cascade::LAYERS_THREE {
+            return Err(Error::InvalidArgument(STREAM_THREE_LAYER_REFUSED));
+        }
         if it.signed && sender.is_none() {
             return Err(Error::SignatureRequired);
         }
         let anchor = self.anchor_read();
         let planned = Self::plan_peers(&policy, anchor.as_ref(), intent, now, peers)?;
+        // A continuity intent under a stale policy is raised to Maximum per recipient
+        // (`Policy::check_seal_with`, `abri-policy/src/policy.rs:626-633`), so the intent-level
+        // check above is not sufficient: refuse when any planned recipient profile needs the
+        // three-layer cascade. The byte path derives its layer count from the planned profile in
+        // the same way (`engine.rs:1726-1742`). No byte has been written to `output` yet.
+        if planned
+            .iter()
+            .any(|p| super::cascade_layers(p.profile, intent) == abri_envelope::cascade::LAYERS_THREE)
+        {
+            return Err(Error::InvalidArgument(STREAM_THREE_LAYER_REFUSED));
+        }
         let guarantee = weakest_guarantee(&planned);
         let header_profile = planned
             .iter()

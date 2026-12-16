@@ -444,6 +444,12 @@ pub struct Opened {
     pub sealed_at: u64,
     /// Record identifier.
     pub record_id: [u8; 16],
+    /// The number of cascade layers the body and wraps actually carry (2 or 3). The third
+    /// layer is the Ascon-AEAD128 outer layer, present for Maximum-profile and `payment-otp`
+    /// byte records only; streams always carry 2. The open has already refused a record below
+    /// the floor its intent and derived profile require, so [`Opened::guarantee`] holds only
+    /// together with this count.
+    pub layers: u8,
 }
 
 impl Opened {
@@ -481,6 +487,7 @@ impl core::fmt::Debug for Opened {
             .field("pairwise", &self.pairwise)
             .field("anchor", &self.anchor.map(|a| a.checkpoint))
             .field("sealed_at", &self.sealed_at)
+            .field("layers", &self.layers)
             .finish_non_exhaustive()
     }
 }
@@ -1919,11 +1926,12 @@ impl Engine {
         let profile = derived_profile(policy, wrap.algs(), wrap.first_contact());
         // The receiver enforces the cascade depth that its policy requires for this intent and
         // the profile of the strands it holds: a sender-side downgrade (two layers where
-        // payment-otp or a Maximum wrap needs three) is refused before any key work. A byte
-        // record may carry more layers than required, never fewer.
-        if !parsed.is_stream()
-            && parsed.layers() < cascade_layers(profile.unwrap_or(claimed), intent_name)
-        {
+        // payment-otp or a Maximum wrap needs three) is refused before any key work. A record
+        // may carry more layers than required, never fewer. This holds for streams as well:
+        // streams carry two layers by format and `seal_stream_with` refuses any seal that
+        // needs three, so a two-layer stream of a three-layer intent or profile can only come
+        // from an older or foreign sender, and it is refused here.
+        if parsed.layers() < cascade_layers(profile.unwrap_or(claimed), intent_name) {
             return Err(Error::NotExpected("cascade layers"));
         }
         // The pairwise path needs a relationship the expectation names; without one, or at
@@ -2148,13 +2156,16 @@ impl Engine {
         if store.seen(&id, now)? {
             return Err(Error::Replayed);
         }
-        // Kept until the horizon on the receiver's clock (past it a strict intent refuses the
-        // record anyway), and at least as long as the future skew.
+        // Kept until the record can no longer be opened, and never less than the intent's own
+        // lifetime from now: a non-strict intent accepts a record sealed long ago, so retention
+        // must not collapse to the skew window when `sealed_at` is old. Effective expiry is
+        // max(sealed_at, now) + secrecy_secs + max_future_skew. For a strict intent this may
+        // lengthen retention by up to `secrecy_secs` (refusal outcomes are unchanged).
         let expires_at = loc
             .parsed
             .sealed_at()
             .saturating_add(loc.intent.secrecy_secs)
-            .max(now)
+            .max(now.saturating_add(loc.intent.secrecy_secs))
             .saturating_add(self.max_future_skew());
         Ok(Some(ReplayGuard {
             store,
@@ -2239,6 +2250,7 @@ impl Engine {
             signer: signer.map(|(f, _)| f),
             sealed_at: loc.parsed.sealed_at(),
             record_id: loc.parsed.record_id(),
+            layers: loc.parsed.layers(),
         }
     }
 

@@ -936,3 +936,48 @@ fn m4_journal_appends_compacts_and_survives_a_torn_tail() {
     l.push(".lock");
     let _ = std::fs::remove_file(l);
 }
+
+/// M-13: a single-use record of a non-strict intent, first opened past its horizon, stays in the
+/// record replay store for the intent's lifetime from that open, not only for the future skew.
+#[test]
+fn an_old_record_of_a_non_strict_intent_stays_remembered_for_its_lifetime() {
+    let t0 = 1_800_000_000;
+    let mut server = Identity::generate(b"server").unwrap();
+    let to_server = link(&mut server);
+    let mut legacy = intent_def("legacy", Profile::Compact, 3_600, false);
+    legacy.single_use = true;
+    let policy = abri_policy::Policy::from_parts(
+        abri_policy::Registry::standard(),
+        vec![legacy],
+        t0,
+        365 * 86_400,
+    );
+    // One engine throughout, so its default in-memory record replay store persists.
+    let (engine, log) = logged(Engine::with_policy(policy).at(t0));
+    let env = engine
+        .seal("legacy", std::slice::from_ref(&to_server), b"x")
+        .unwrap();
+    let expect = Expect::intent("legacy");
+
+    // First open past the horizon (t0 + 3_600): non-strict, so it opens with a warning.
+    engine.set_time(t0 + 7_200);
+    engine.open(&server, &env, &expect).unwrap();
+    assert_eq!(last(&log), Error::PastHorizon);
+
+    // 0.1.3: the entry expired at t0 + 7_200 + 300 = t0 + 7_500, so this reopen succeeds.
+    // Fixed: the entry lives until t0 + 7_200 + 3_600 + 300 = t0 + 11_100.
+    engine.set_time(t0 + 7_600);
+    assert_eq!(
+        engine.open(&server, &env, &expect).unwrap_err(),
+        Error::OpenFailed
+    );
+    assert_eq!(last(&log), Error::Replayed);
+
+    // Still remembered at the last second of the window (seen() holds while exp >= now).
+    engine.set_time(t0 + 11_100);
+    assert_eq!(
+        engine.open(&server, &env, &expect).unwrap_err(),
+        Error::OpenFailed
+    );
+    assert_eq!(last(&log), Error::Replayed);
+}

@@ -230,8 +230,10 @@ fn content_signatures_travel_in_the_trailer() {
 
 #[test]
 fn relationship_secrets_work_with_streams() {
-    let engine = Engine::with_preset(Preset::Backups);
-    let mut vault = Identity::generate_for(b"vault", &[Profile::Maximum]).unwrap();
+    // Streams carry two cascade layers, so a Maximum intent such as backup-archive is sealed
+    // as a byte record (FIX-H2); the relationship secret path is exercised on `default`.
+    let engine = Engine::new();
+    let mut vault = Identity::generate_for(b"vault", &[Profile::Default]).unwrap();
     let secret = SecretStrand::generate().unwrap();
     vault.install_secret("writer", secret.clone()).unwrap();
     let to_vault = vault.export_public().unwrap().with_secret(secret);
@@ -239,7 +241,7 @@ fn relationship_secrets_work_with_streams() {
     let mut env = Vec::new();
     engine
         .seal_stream(
-            "backup-archive",
+            "default",
             std::slice::from_ref(&to_vault),
             &pt[..],
             &mut env,
@@ -251,7 +253,7 @@ fn relationship_secrets_work_with_streams() {
             &vault,
             Cursor::new(&env[..]),
             &mut out,
-            &Expect::intent("backup-archive"),
+            &Expect::intent("default"),
         )
         .unwrap();
     assert_eq!(out, pt);
@@ -321,4 +323,63 @@ fn inspect_reads_only_the_head() {
 #[test]
 fn the_default_limit_is_still_what_the_byte_api_enforces() {
     assert_eq!(Engine::new().max_envelope_len(), DEFAULT_MAX_ENVELOPE_LEN);
+}
+/// A recipient with keys for every profile and a relationship secret installed on both sides.
+fn full_party_with_secret(id: &[u8]) -> (Identity, PeerBundle) {
+    let mut i = Identity::generate(id).unwrap();
+    let s = SecretStrand::generate().unwrap();
+    i.install_secret("sender", s.clone()).unwrap();
+    let b = i.export_public_until(u64::MAX).unwrap().with_secret(s);
+    (i, b)
+}
+
+fn assert_three_layer_refusal(r: abri::Result<abri::StreamSealed>, what: &str) {
+    match r {
+        Err(Error::InvalidArgument(m)) => assert!(m.contains("three-layer"), "{what}: {m}"),
+        Err(e) => panic!("{what}: wrong error {e:?}"),
+        Ok(_) => panic!("{what}: a three-layer seal was accepted as a two-layer stream"),
+    }
+}
+
+#[test]
+fn a_three_layer_intent_cannot_be_sealed_as_a_stream() {
+    let (_bob, to_bob) = full_party_with_secret(b"bob");
+    // `maximum` is a generic intent; `payment-otp` lives in the payments preset, which also
+    // carries the generic intents. `payment-otp` is signed: the refusal must come before
+    // `SignatureRequired`.
+    let engine = Engine::with_preset(Preset::Payments);
+    for intent in ["maximum", "payment-otp"] {
+        let mut out = Vec::new();
+        let r = engine.seal_stream(intent, std::slice::from_ref(&to_bob), Cursor::new(b"x"), &mut out);
+        assert_three_layer_refusal(r, intent);
+        assert!(out.is_empty(), "{intent}: bytes written before the refusal");
+    }
+    // The byte path still seals Maximum at three layers and reports it.
+    let (bob, to_bob) = full_party_with_secret(b"bob2");
+    let env = engine.seal("maximum", std::slice::from_ref(&to_bob), b"x").unwrap();
+    let o = engine.open(&bob, &env, &abri::Expect::intent("maximum")).unwrap();
+    assert_eq!(o.layers, 3);
+}
+
+#[test]
+fn a_stale_continuity_intent_raised_to_maximum_cannot_be_sealed_as_a_stream() {
+    // A continuity (non-strict) `default` intent under a policy stale beyond the grace period
+    // is raised to Maximum for a recipient with every Maximum key and a secret strand.
+    let now = Engine::new().now().unwrap();
+    let intents: Vec<abri_policy::Intent> = abri::default_intents()
+        .into_iter()
+        .map(|mut i| {
+            if i.name == "default" {
+                i.strict = false;
+            }
+            i
+        })
+        .collect();
+    let policy = abri_policy::Policy::from_parts(abri_policy::Registry::standard(), intents, now, 86_400);
+    let engine = Engine::with_policy(policy).at(now + 30 * 86_400);
+    let (_bob, to_bob) = full_party_with_secret(b"bob");
+    let mut out = Vec::new();
+    let r = engine.seal_stream("default", std::slice::from_ref(&to_bob), Cursor::new(b"x"), &mut out);
+    assert_three_layer_refusal(r, "stale default");
+    assert!(out.is_empty());
 }

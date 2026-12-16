@@ -17,7 +17,10 @@ use abri_core::AlgId;
 pub enum Guarantee {
     /// The wrap carries a relationship secret: confidentiality holds under the collapse of
     /// every public-key family, provided the secret and the surviving symmetric primitives hold
-    /// (white paper, Theorem 1).
+    /// (white paper, Theorem 1). The symmetric side is the cascade the record actually carries
+    /// ([`crate::Opened::layers`]); the engine refuses on open any record below the cascade
+    /// depth its intent and derived profile require, and refuses at seal any stream that would
+    /// need three layers, so an accepted record always meets that floor.
     SecretStrand,
     /// The wrap carries no relationship secret (first contact, or a profile that does not
     /// require one). Confidentiality rests on the public-key strands alone.

@@ -47,6 +47,12 @@ pub struct Intent {
     pub signed: bool,
     /// When true, every record of the class opens at most once per receiver: the open refuses a
     /// record identifier already seen (record replay store), within the secrecy lifetime.
+    /// The store entry of an open at time `now` is kept until
+    /// `max(sealed_at, now) + secrecy_secs + max_future_skew`. A strict intent refuses the record
+    /// past its horizon, so single use is absolute for it. A non-strict intent still opens an old
+    /// record (with a `PastHorizon` warning), so once the entry expires the record can be opened
+    /// again: combine `single_use` with `strict: false` only where a time-bounded guarantee is
+    /// acceptable.
     pub single_use: bool,
 }
 
