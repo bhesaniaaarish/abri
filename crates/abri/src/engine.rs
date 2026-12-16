@@ -118,6 +118,11 @@ pub const DEFAULT_MAX_FUTURE_SKEW_SECS: u64 = 300;
 /// process: 1 TiB. It bounds the time an input of unknown length can take, not memory.
 pub const DEFAULT_MAX_STREAM_LEN: u64 = 1 << 40;
 
+/// Default largest number of next-hop recipients that one [`Engine::rewrap`] call (and its
+/// variants) wraps for: 8. A re-wrap multiplies one incoming record into this many wraps, so
+/// the bound limits the fan-out of one ingress call.
+pub const DEFAULT_MAX_REWRAP_RECIPIENTS: usize = 8;
+
 mod streamio;
 pub use streamio::{inspect_stream, StreamOpened, StreamOptions, StreamSealed, StreamSigner};
 
@@ -520,6 +525,12 @@ pub struct Engine {
     mono_override: AtomicU64,
     /// The record replay store of single-use intents when the expectation names none.
     record_store: Arc<dyn crate::replay::RecordReplayStore>,
+    /// The record replay store of the re-wrap path when the expectation names none. It is kept
+    /// apart from `record_store` so that a re-wrap and a later open of the hop on one engine do
+    /// not refuse each other (the record identifier survives a re-wrap).
+    rewrap_store: Arc<dyn crate::replay::RecordReplayStore>,
+    /// Largest number of next-hop recipients of one re-wrap.
+    max_rewrap_recipients: AtomicUsize,
     /// Body padding override for every intent (`None` follows the per-intent table and the
     /// defaults), and the per-intent padding table.
     pad_override: RwLock<Option<PadMode>>,
@@ -943,6 +954,8 @@ impl Engine {
             max_future_skew: AtomicU64::new(DEFAULT_MAX_FUTURE_SKEW_SECS),
             mono_override: AtomicU64::new(u64::MAX),
             record_store: Arc::new(crate::replay::MemoryRecordReplayStore::new()),
+            rewrap_store: Arc::new(crate::replay::MemoryRecordReplayStore::new()),
+            max_rewrap_recipients: AtomicUsize::new(DEFAULT_MAX_REWRAP_RECIPIENTS),
             pad_override: RwLock::new(None),
             pad_intents: RwLock::new(HashMap::new()),
         }
@@ -971,6 +984,38 @@ impl Engine {
     ) -> Self {
         self.record_store = store;
         self
+    }
+
+    /// Sets the record replay store of the re-wrap path, used when the expectation of a
+    /// [`Engine::rewrap`] call names none and the intent is single-use (default: an in-memory
+    /// store of its own, apart from the open-path store of
+    /// [`Engine::with_record_replay_store`]). Use a [`crate::replay::FileRecordReplayStore`] so
+    /// that a restarted ingress keeps refusing a record it has already forwarded.
+    pub fn with_rewrap_replay_store(
+        mut self,
+        store: Arc<dyn crate::replay::RecordReplayStore>,
+    ) -> Self {
+        self.rewrap_store = store;
+        self
+    }
+
+    /// Sets the largest number of next-hop recipients of one re-wrap (default
+    /// [`DEFAULT_MAX_REWRAP_RECIPIENTS`]). A value of 0 is raised to 1.
+    pub fn with_max_rewrap_recipients(self, max: usize) -> Self {
+        self.set_max_rewrap_recipients(max);
+        self
+    }
+
+    /// Changes the re-wrap fan-out bound on a shared engine; it applies to operations that
+    /// start afterwards.
+    pub fn set_max_rewrap_recipients(&self, max: usize) {
+        self.max_rewrap_recipients
+            .store(max.max(1), Ordering::Relaxed);
+    }
+
+    /// Returns the largest number of next-hop recipients of one re-wrap.
+    pub fn max_rewrap_recipients(&self) -> usize {
+        self.max_rewrap_recipients.load(Ordering::Relaxed)
     }
 
     /// Fixes the clock at `now` (Unix seconds), for tests and replays. The policy freshness is
@@ -2131,16 +2176,30 @@ impl Engine {
         }
     }
 
-    /// The checks that apply to an open and not to a re-wrap, before any key operation: an
-    /// intent that requires a content signature needs an expectation that requires a signer
-    /// and a signed header, and a single-use record (by the expectation or the intent) must not
-    /// have been opened before. Returns the record replay store to commit to after the open has
-    /// authenticated, with the expiry of the entry.
+    /// The checks that apply to an open, before any key operation: an intent that requires a
+    /// content signature needs an expectation that requires a signer and a signed header, and a
+    /// single-use record (by the expectation or the intent) must not have been opened before.
+    /// Returns the record replay store to commit to after the open has authenticated, with the
+    /// expiry of the entry.
     fn open_checks(
         &self,
         loc: &Located<'_>,
         expect: &Expect,
         now: u64,
+    ) -> Result<Option<ReplayGuard>> {
+        self.ingress_checks(loc, expect, now, &self.record_store)
+    }
+
+    /// The signature and single-use checks shared by an open and a re-wrap. `fallback` is the
+    /// store of a single-use intent when the expectation names none: the open-path store for
+    /// an open, the separate re-wrap store for a re-wrap (the record identifier survives a
+    /// re-wrap, so one store for both would make the open of a hop refuse itself).
+    fn ingress_checks(
+        &self,
+        loc: &Located<'_>,
+        expect: &Expect,
+        now: u64,
+        fallback: &Arc<dyn crate::replay::RecordReplayStore>,
     ) -> Result<Option<ReplayGuard>> {
         if loc.intent.signed
             && (!expect.require_signer || !loc.parsed.signed() || loc.signer.is_none())
@@ -2149,7 +2208,7 @@ impl Engine {
         }
         let store = match (&expect.record_store, loc.intent.single_use) {
             (Some(s), _) => s.clone(),
-            (None, true) => self.record_store.clone(),
+            (None, true) => fallback.clone(),
             (None, false) => return Ok(None),
         };
         let id = loc.parsed.record_id();
@@ -2279,7 +2338,12 @@ impl Engine {
     ///
     /// Returns [`abri_envelope::Error::PadNotCarriable`] for a relationship pad,
     /// [`Error::OpenFailed`] when the envelope cannot be unwrapped by `me` under
-    /// `expect` (the detail goes to the failure log hook), and the planning error when the
+    /// `expect` (the detail goes to the failure log hook), including when the intent requires a
+    /// content signature that the expectation or the header lacks, and when a single-use record
+    /// (by the intent, or any record when the expectation names a store) has been re-wrapped
+    /// before (the store of the expectation, else [`Engine::with_rewrap_replay_store`]);
+    /// [`Error::InvalidArgument`] when `next` holds more than
+    /// [`Engine::max_rewrap_recipients`] bundles; and the planning error when the
     /// policy refuses the new wraps, a next bundle is expired or lacks a key. With a trust
     /// anchor, every next bundle must be certified as a recipient bundle and its fingerprint an
     /// active delegation of scope [`DelegateScope::Rewrap`] ([`Error::Anchor`] otherwise).
@@ -2341,11 +2405,24 @@ impl Engine {
         if next.is_empty() {
             return Err(Error::NoRecipient);
         }
+        // A pure argument error: refused before any parse or store read.
+        if next.len() > self.max_rewrap_recipients() {
+            return Err(Error::InvalidArgument(
+                "too many next-hop recipients for one re-wrap",
+            ));
+        }
         let now = self.now()?;
         let policy = self.policy_current(now);
         let anchor = self.anchor_read();
         let mut loc = self
             .precheck(&policy, anchor.as_ref(), now, me, envelope, expect)
+            .map_err(|e| self.failed(e))?;
+        // A re-wrap is an ingress: the open-path signature and single-use checks apply, as the
+        // doc of `rewrap` promises ("exactly as for `Engine::open`"). The typed reason goes to
+        // the failure log hook; the caller sees `OpenFailed`. A single-use intent with no store
+        // in the expectation uses the re-wrap store, never the open-path store.
+        let guard = self
+            .ingress_checks(&loc, expect, now, &self.rewrap_store)
             .map_err(|e| self.failed(e))?;
         // The next hop is planned before the relationship is looked up: a planning or
         // anchor error then depends only on the envelope's public intent and on `next`, never
@@ -2394,6 +2471,11 @@ impl Engine {
         let hop = pack(&record, loc.signature);
         if hop.len() > self.max_envelope_len() {
             return Err(Error::TooLarge);
+        }
+        // Committed only once the hop is complete and within bounds, so a refused hop does not
+        // burn the identifier; a concurrent duplicate fails here with `Replayed` (atomic commit).
+        if let Some(g) = guard {
+            g.commit().map_err(|e| self.failed(e))?;
         }
         Ok(hop)
     }

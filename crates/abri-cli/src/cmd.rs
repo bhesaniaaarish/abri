@@ -234,7 +234,11 @@ fn replay_store_arg(
             // without --create-replay-store, fails its tag or was rolled back stops the open;
             // it is never downgraded to a per-process store.
             let opts = abri::StoreOptions {
-                missing: if create { abri::MissingStore::Create } else { abri::MissingStore::Refuse },
+                missing: if create {
+                    abri::MissingStore::Create
+                } else {
+                    abri::MissingStore::Refuse
+                },
                 ..abri::StoreOptions::default()
             };
             let store = abri::FileRecordReplayStore::open_for_identity_with(&path, id, opts)
@@ -889,7 +893,13 @@ pub fn rewrap(mut p: Parsed) -> CliResult {
     let migrate = p.flag("migrate");
     let anchor = anchor_args(&mut p)?;
     let max = max_envelope(&mut p)?;
-    let expect = expectation(&mut p)?;
+    let mut expect = expectation(&mut p)?;
+    // The replay half of the ingress checks across invocations: each `abri rewrap` is a new
+    // process, so a record is refused a second time only through a durable store (the same
+    // keyed store options as `open`).
+    if let Some(store) = replay_store_arg(&mut p, &id)? {
+        expect = expect.record_unseen(store);
+    }
     p.done()?;
     let streamed = || {
         usage(

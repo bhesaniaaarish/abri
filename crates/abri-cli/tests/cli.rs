@@ -2053,8 +2053,17 @@ fn single_use_record(t: &Tmp) -> String {
     let att = provision(t, "bank", "bank.secret");
     std::fs::write(t.p("otp"), b"492817").unwrap();
     ok(&[
-        "seal", "--to", &att, "--intent", "payment-otp", "--sign", &t.p("payer.id"),
-        "--in", &t.p("otp"), "--out", &t.p("otp.env"),
+        "seal",
+        "--to",
+        &att,
+        "--intent",
+        "payment-otp",
+        "--sign",
+        &t.p("payer.id"),
+        "--in",
+        &t.p("otp"),
+        "--out",
+        &t.p("otp.env"),
     ]);
     t.p("otp.env")
 }
@@ -2063,8 +2072,17 @@ fn open_otp(t: &Tmp, env: &str, out: &str, extra: &[&str]) -> std::process::Outp
     let id = t.p("bank.id");
     let signer = t.p("payer.pub");
     let mut args = vec![
-        "open", "--id", id.as_str(), "--intent", "payment-otp", "--signer", signer.as_str(),
-        "--in", env, "--out", out,
+        "open",
+        "--id",
+        id.as_str(),
+        "--intent",
+        "payment-otp",
+        "--signer",
+        signer.as_str(),
+        "--in",
+        env,
+        "--out",
+        out,
     ];
     args.extend_from_slice(extra);
     run(&args, None)
@@ -2079,7 +2097,10 @@ fn a_single_use_record_needs_a_durable_store_and_opens_once_across_processes() {
     // 1. No store: refused before any input is read, the flag is named, nothing is written.
     let out0 = t.p("out0");
     let r = open_otp(&t, &env, &out0, &[]);
-    assert!(!r.status.success(), "a single-use record opened without a durable store");
+    assert!(
+        !r.status.success(),
+        "a single-use record opened without a durable store"
+    );
     assert!(String::from_utf8_lossy(&r.stderr).contains("--replay-store"));
     assert!(!Path::new(&out0).exists());
 
@@ -2091,14 +2112,22 @@ fn a_single_use_record_needs_a_durable_store_and_opens_once_across_processes() {
 
     // 3. The first process opens the record and creates the store.
     let out1 = t.p("out1");
-    let r = open_otp(&t, &env, &out1, &["--replay-store", &store, "--create-replay-store"]);
+    let r = open_otp(
+        &t,
+        &env,
+        &out1,
+        &["--replay-store", &store, "--create-replay-store"],
+    );
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
     assert_eq!(std::fs::read(&out1).unwrap(), b"492817");
 
     // 4. A second, independent process refuses it and writes nothing.
     let out2 = t.p("out2");
     let r = open_otp(&t, &env, &out2, &["--replay-store", &store]);
-    assert!(!r.status.success(), "the record opened twice across processes");
+    assert!(
+        !r.status.success(),
+        "the record opened twice across processes"
+    );
     assert!(!Path::new(&out2).exists());
 
     // 5. A malformed store stops the open; it is never replaced by an in-memory one.
@@ -2119,13 +2148,24 @@ fn concurrent_processes_open_a_single_use_record_at_most_once() {
     let store = t.p("race.store");
     std::fs::write(&store, [1u8, 0, 0, 0, 0]).unwrap(); // version 1, no identifier
     let spawn = |out: String| {
-        let (env, store, id, signer) = (env.clone(), store.clone(), t.p("bank.id"), t.p("payer.pub"));
+        let (env, store, id, signer) =
+            (env.clone(), store.clone(), t.p("bank.id"), t.p("payer.pub"));
         std::thread::spawn(move || {
             Command::new(env!("CARGO_BIN_EXE_abri"))
                 .args([
-                    "open", "--id", id.as_str(), "--intent", "payment-otp",
-                    "--signer", signer.as_str(), "--in", env.as_str(), "--out", out.as_str(),
-                    "--replay-store", store.as_str(),
+                    "open",
+                    "--id",
+                    id.as_str(),
+                    "--intent",
+                    "payment-otp",
+                    "--signer",
+                    signer.as_str(),
+                    "--in",
+                    env.as_str(),
+                    "--out",
+                    out.as_str(),
+                    "--replay-store",
+                    store.as_str(),
                 ])
                 .stdin(Stdio::null())
                 .output()

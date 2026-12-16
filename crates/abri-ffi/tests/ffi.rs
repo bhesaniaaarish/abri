@@ -1954,7 +1954,10 @@ fn c_api_single_use_needs_a_durable_store_and_opens_once_across_engines() {
 
     // 1. An engine without a durable store refuses a single-use intent and releases nothing.
     let (rc, pt, _) = open_signed(plain, bank, &env, "payment-otp", &[&payer_bundle]);
-    assert_eq!(rc, ABRI_ERR_POLICY, "a single-use record opened on an in-memory store");
+    assert_eq!(
+        rc, ABRI_ERR_POLICY,
+        "a single-use record opened on an in-memory store"
+    );
     assert!(pt.is_empty());
 
     // 2. The first engine on the store opens it once.

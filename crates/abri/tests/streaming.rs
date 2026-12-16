@@ -350,14 +350,23 @@ fn a_three_layer_intent_cannot_be_sealed_as_a_stream() {
     let engine = Engine::with_preset(Preset::Payments);
     for intent in ["maximum", "payment-otp"] {
         let mut out = Vec::new();
-        let r = engine.seal_stream(intent, std::slice::from_ref(&to_bob), Cursor::new(b"x"), &mut out);
+        let r = engine.seal_stream(
+            intent,
+            std::slice::from_ref(&to_bob),
+            Cursor::new(b"x"),
+            &mut out,
+        );
         assert_three_layer_refusal(r, intent);
         assert!(out.is_empty(), "{intent}: bytes written before the refusal");
     }
     // The byte path still seals Maximum at three layers and reports it.
     let (bob, to_bob) = full_party_with_secret(b"bob2");
-    let env = engine.seal("maximum", std::slice::from_ref(&to_bob), b"x").unwrap();
-    let o = engine.open(&bob, &env, &abri::Expect::intent("maximum")).unwrap();
+    let env = engine
+        .seal("maximum", std::slice::from_ref(&to_bob), b"x")
+        .unwrap();
+    let o = engine
+        .open(&bob, &env, &abri::Expect::intent("maximum"))
+        .unwrap();
     assert_eq!(o.layers, 3);
 }
 
@@ -375,11 +384,17 @@ fn a_stale_continuity_intent_raised_to_maximum_cannot_be_sealed_as_a_stream() {
             i
         })
         .collect();
-    let policy = abri_policy::Policy::from_parts(abri_policy::Registry::standard(), intents, now, 86_400);
+    let policy =
+        abri_policy::Policy::from_parts(abri_policy::Registry::standard(), intents, now, 86_400);
     let engine = Engine::with_policy(policy).at(now + 30 * 86_400);
     let (_bob, to_bob) = full_party_with_secret(b"bob");
     let mut out = Vec::new();
-    let r = engine.seal_stream("default", std::slice::from_ref(&to_bob), Cursor::new(b"x"), &mut out);
+    let r = engine.seal_stream(
+        "default",
+        std::slice::from_ref(&to_bob),
+        Cursor::new(b"x"),
+        &mut out,
+    );
     assert_three_layer_refusal(r, "stale default");
     assert!(out.is_empty());
 }

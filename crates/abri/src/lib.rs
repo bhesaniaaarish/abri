@@ -81,7 +81,8 @@ pub use engine::{
     authority_quorum, inspect, inspect_stream, sign_advisory, unpack, Engine, EnvelopeInfo, Expect,
     Opened, SignerKind, StreamOpened, StreamOptions, StreamSealed, StreamSigner, Unpacked,
     ADVISORY_CONTEXT, DEFAULT_MAX_ENVELOPE_LEN, DEFAULT_MAX_FUTURE_SKEW_SECS,
-    DEFAULT_MAX_STREAM_LEN, ENVELOPE_VERSION, STREAM_ENVELOPE_VERSION,
+    DEFAULT_MAX_REWRAP_RECIPIENTS, DEFAULT_MAX_STREAM_LEN, ENVELOPE_VERSION,
+    STREAM_ENVELOPE_VERSION,
 };
 pub use epoch::{
     EpochCommit, SenderCadence, DEFAULT_RETAINED_EPOCHS, DEFAULT_STEP_PERIOD_SECS,

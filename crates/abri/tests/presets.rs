@@ -1582,3 +1582,111 @@ fn receiver_refuses_a_cascade_downgrade() {
     );
     assert_eq!(last(&log), Error::NotExpected("cascade layers"));
 }
+
+// ---------------------------------------------------------------- FIX-H6: re-wrap ingress
+
+/// The payment-otp relay of `examples/payment_otp.rs`: a payer, a switch that shares a pad
+/// secret path to the bank, and the bank's alias for the switch. Returns the engine, its log,
+/// the switch, the bank, the payer's bundle, a signed envelope sealed to the switch and the
+/// bank bundle for the next hop.
+#[allow(clippy::type_complexity)]
+fn otp_relay() -> (
+    Engine,
+    Arc<Mutex<Vec<Error>>>,
+    Identity,
+    Identity,
+    PeerBundle,
+    Vec<u8>,
+    PeerBundle,
+) {
+    let (engine, log) = logged(Engine::with_preset(Preset::Payments));
+    let payer = Identity::generate_for(b"payer", &[Profile::Compact]).unwrap();
+    let payer_bundle = payer.export_public().unwrap();
+    let mut switch = Identity::generate(b"switch").unwrap();
+    let mut bank = Identity::generate(b"bank").unwrap();
+    let pad = PadSecret::generate(31).unwrap();
+    bank.install_pad_secret(pad.clone()).unwrap();
+    let to_switch = link(&mut switch).with_pad_secret(pad);
+    let from_switch = SecretStrand::generate().unwrap();
+    bank.add_alias(b"bank/from-switch", Some(("switch", from_switch.clone())))
+        .unwrap();
+    let to_bank = bank
+        .export_public_as(b"bank/from-switch", u64::MAX)
+        .unwrap()
+        .with_secret(from_switch);
+    let env = engine
+        .seal_signed(
+            "payment-otp",
+            &payer,
+            std::slice::from_ref(&to_switch),
+            b"123456",
+        )
+        .unwrap();
+    (engine, log, switch, bank, payer_bundle, env, to_bank)
+}
+
+/// H-6, signature half: payment-otp requires a content signature, so a re-wrap under an
+/// expectation that names no signer is refused exactly as an open is.
+#[test]
+fn a_rewrap_refuses_a_signed_intent_without_a_signer_requirement() {
+    let (engine, log, switch, _bank, _payer, env, to_bank) = otp_relay();
+    let err = engine
+        .rewrap(
+            &switch,
+            &env,
+            &intent("payment-otp"),
+            std::slice::from_ref(&to_bank),
+        )
+        .unwrap_err();
+    assert_eq!(err, Error::OpenFailed);
+    assert_eq!(last(&log), Error::SignatureRequired);
+}
+
+/// H-6, replay half: with a record store in the expectation, one envelope is re-wrapped once.
+#[test]
+fn a_rewrap_of_one_record_happens_once_with_a_store() {
+    let (engine, log, switch, _bank, payer, env, to_bank) = otp_relay();
+    let store = Arc::new(MemoryRecordReplayStore::new());
+    let ex = intent("payment-otp")
+        .signed_by(std::slice::from_ref(&payer))
+        .record_unseen(store);
+    engine
+        .rewrap(&switch, &env, &ex, std::slice::from_ref(&to_bank))
+        .unwrap();
+    let err = engine
+        .rewrap(&switch, &env, &ex, std::slice::from_ref(&to_bank))
+        .unwrap_err();
+    assert_eq!(err, Error::OpenFailed);
+    assert_eq!(last(&log), Error::Replayed);
+}
+
+/// H-6, replay half without a caller store: payment-otp is single-use, so the engine's re-wrap
+/// store refuses the second re-wrap; and the open of the hop on the same engine still succeeds
+/// (the re-wrap store is not the open-path store, so the hop does not refuse itself).
+#[test]
+fn a_rewrap_uses_its_own_store_and_the_hop_still_opens_on_one_engine() {
+    let (engine, log, switch, bank, payer, env, to_bank) = otp_relay();
+    let ex = intent("payment-otp").signed_by(std::slice::from_ref(&payer));
+    let hop = engine
+        .rewrap(&switch, &env, &ex, std::slice::from_ref(&to_bank))
+        .unwrap();
+    let err = engine
+        .rewrap(&switch, &env, &ex, std::slice::from_ref(&to_bank))
+        .unwrap_err();
+    assert_eq!(err, Error::OpenFailed);
+    assert_eq!(last(&log), Error::Replayed);
+    let opened = engine.open(&bank, &hop, &ex).unwrap();
+    assert_eq!(&opened.plaintext[..], b"123456");
+}
+
+/// The fan-out of one re-wrap is bounded before any parse.
+#[test]
+fn a_rewrap_refuses_more_recipients_than_the_bound() {
+    let (engine, _log, switch, _bank, payer, env, to_bank) = otp_relay();
+    let engine = engine.with_max_rewrap_recipients(1);
+    let ex = intent("payment-otp").signed_by(std::slice::from_ref(&payer));
+    let err = engine
+        .rewrap(&switch, &env, &ex, &[to_bank.clone(), to_bank])
+        .unwrap_err();
+    assert!(matches!(err, Error::InvalidArgument(_)), "{err:?}");
+}

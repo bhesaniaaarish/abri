@@ -339,10 +339,9 @@ impl Engine {
         // check above is not sufficient: refuse when any planned recipient profile needs the
         // three-layer cascade. The byte path derives its layer count from the planned profile in
         // the same way (`engine.rs:1726-1742`). No byte has been written to `output` yet.
-        if planned
-            .iter()
-            .any(|p| super::cascade_layers(p.profile, intent) == abri_envelope::cascade::LAYERS_THREE)
-        {
+        if planned.iter().any(|p| {
+            super::cascade_layers(p.profile, intent) == abri_envelope::cascade::LAYERS_THREE
+        }) {
             return Err(Error::InvalidArgument(STREAM_THREE_LAYER_REFUSED));
         }
         let guarantee = weakest_guarantee(&planned);

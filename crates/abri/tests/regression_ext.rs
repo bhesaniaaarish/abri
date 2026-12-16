@@ -696,7 +696,12 @@ fn two_processes_interleaved_commits_both_survive() {
     }
     fn spawn(path: &std::path::Path) -> Child {
         let mut proc = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "m3_child_commit_server", "--nocapture", "--test-threads=1"])
+            .args([
+                "--exact",
+                "m3_child_commit_server",
+                "--nocapture",
+                "--test-threads=1",
+            ])
             .env("ABRI_M3_CHILD", path)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -704,7 +709,11 @@ fn two_processes_interleaved_commits_both_survive() {
             .unwrap();
         let stdin = proc.stdin.take().unwrap();
         let stdout = std::io::BufReader::new(proc.stdout.take().unwrap());
-        let mut c = Child { proc, stdin, stdout };
+        let mut c = Child {
+            proc,
+            stdin,
+            stdout,
+        };
         assert_eq!(reply(&mut c), "ready");
         c
     }
@@ -792,7 +801,10 @@ fn h3_store_refuses_forgery_truncation_deletion_and_rollback() {
     let mut forged = std::fs::read(&path).unwrap();
     forged[1 + 32 + 8 + 4] ^= 1;
     std::fs::write(&path, &forged).unwrap();
-    assert_eq!(s.seen(&[1; 16], t).unwrap_err(), Error::ReplayStore("record store tag mismatch"));
+    assert_eq!(
+        s.seen(&[1; 16], t).unwrap_err(),
+        Error::ReplayStore("record store tag mismatch")
+    );
 
     // Truncation to an empty legacy store (0.1.3: accepted, every record opens again).
     std::fs::write(&path, [1u8, 0, 0, 0, 0]).unwrap();
@@ -800,26 +812,38 @@ fn h3_store_refuses_forgery_truncation_deletion_and_rollback() {
 
     // In-process rollback to the older, correctly tagged generation 1.
     std::fs::write(&path, &gen1).unwrap();
-    assert_eq!(s.seen(&[2; 16], t).unwrap_err(), Error::ReplayStore("record store rolled back"));
+    assert_eq!(
+        s.seen(&[2; 16], t).unwrap_err(),
+        Error::ReplayStore("record store rolled back")
+    );
 
     // Restart with the checkpoint: the rollback is still refused.
     assert_eq!(
-        FileRecordReplayStore::open_keyed(&path, key.clone(), h3_opts(MissingStore::Refuse, Some(cp.clone())))
-            .unwrap_err(),
+        FileRecordReplayStore::open_keyed(
+            &path,
+            key.clone(),
+            h3_opts(MissingStore::Refuse, Some(cp.clone()))
+        )
+        .unwrap_err(),
         Error::ReplayStore("record store rolled back")
     );
 
     // Deletion, then a create request: refused because the checkpoint saw writes.
     std::fs::remove_file(&path).unwrap();
     assert_eq!(
-        FileRecordReplayStore::open_keyed(&path, key.clone(), h3_opts(MissingStore::Create, Some(cp)))
-            .unwrap_err(),
+        FileRecordReplayStore::open_keyed(
+            &path,
+            key.clone(),
+            h3_opts(MissingStore::Create, Some(cp))
+        )
+        .unwrap_err(),
         Error::ReplayStore("record store file missing")
     );
 
     // A wrong key never verifies, and the legacy opener refuses a keyed file.
     let fresh = h3_path("other");
-    FileRecordReplayStore::open_keyed(&fresh, key.clone(), h3_opts(MissingStore::Create, None)).unwrap();
+    FileRecordReplayStore::open_keyed(&fresh, key.clone(), h3_opts(MissingStore::Create, None))
+        .unwrap();
     assert!(FileRecordReplayStore::open_keyed(
         &fresh,
         RecordStoreKey::from_bytes(&[8u8; 64]),
@@ -846,7 +870,16 @@ fn a_store_from_another_identity_is_refused() {
     let other = Identity::generate(b"other").unwrap();
     assert_ne!(bank.record_store_owner(), other.record_store_owner());
     {
-        let s = FileRecordReplayStore::open_for_identity_with(&path, &bank, StoreOptions { capacity: 16, missing: MissingStore::Create, checkpoint: None }).unwrap();
+        let s = FileRecordReplayStore::open_for_identity_with(
+            &path,
+            &bank,
+            StoreOptions {
+                capacity: 16,
+                missing: MissingStore::Create,
+                checkpoint: None,
+            },
+        )
+        .unwrap();
         s.commit([1; 16], now() + 3_600, now()).unwrap();
     }
     // Another identity derives another key, so the tag check (made before any field is
@@ -893,7 +926,10 @@ fn m4_journal_appends_compacts_and_survives_a_torn_tail() {
     assert_eq!(std::fs::metadata(&path).unwrap().len(), SNAP + 2 * ENTRY);
 
     // Torn tail: 20 stray bytes are ignored by a reader and cut by the next writer.
-    let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
     std::io::Write::write_all(&mut f, &[0xAA; 20]).unwrap();
     drop(f);
     let r = FileRecordReplayStore::open_keyed(&path, key.clone(), opts.clone()).unwrap();
@@ -907,7 +943,11 @@ fn m4_journal_appends_compacts_and_survives_a_torn_tail() {
     }
     s.commit(id(9_999), t + 3_600, t).unwrap(); // entry 4096: sweep, then compact
     let compacted = std::fs::metadata(&path).unwrap().len();
-    assert_eq!(compacted, SNAP + 4 * 24, "snapshot of the four live identifiers only");
+    assert_eq!(
+        compacted,
+        SNAP + 4 * 24,
+        "snapshot of the four live identifiers only"
+    );
 
     // A commit after compaction lands in the new file (no stale append handle).
     s.commit(id(10_000), t + 3_600, t).unwrap();
@@ -916,7 +956,10 @@ fn m4_journal_appends_compacts_and_survives_a_torn_tail() {
     for i in [1, 2, 3, 9_999, 10_000] {
         assert!(back.seen(&id(i), t).unwrap(), "identifier {i} lost");
     }
-    assert_eq!(back.commit(id(10_000), t + 3_600, t).unwrap_err(), Error::Replayed);
+    assert_eq!(
+        back.commit(id(10_000), t + 3_600, t).unwrap_err(),
+        Error::Replayed
+    );
 
     // Dropping a durable entry is a rollback when a checkpoint holds the generation.
     let cp = Arc::new(H3Checkpoint::default());
@@ -925,7 +968,12 @@ fn m4_journal_appends_compacts_and_survives_a_torn_tail() {
     let c = FileRecordReplayStore::open_keyed(&path, key.clone(), copts.clone()).unwrap();
     c.commit(id(10_001), t + 3_600, t).unwrap();
     let len = std::fs::metadata(&path).unwrap().len();
-    std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(len - ENTRY).unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(len - ENTRY)
+        .unwrap();
     assert_eq!(
         FileRecordReplayStore::open_keyed(&path, key, copts).unwrap_err(),
         Error::ReplayStore("record store rolled back")

@@ -10,8 +10,8 @@ use abri_envelope::{
     StrandDecaps, StrandEncaps,
 };
 use abri_ops::*;
-use abri_sig::{ComponentScheme, MlDsa, MlDsaEngine, MlDsaLevel};
 use abri_policy::Intent;
+use abri_sig::{ComponentScheme, MlDsa, MlDsaEngine, MlDsaLevel};
 use abri_strands::testing::TestStrand;
 
 /// The policy intent of the records that `params` seals (`storage-record`, not single-use).
@@ -1344,9 +1344,17 @@ fn reencrypt_refuses_a_single_use_intent() {
     }
 
     // 2. Naming a different, non-single-use intent for the same record is refused too.
-    let err =
-        reencrypt(&old, b"ctx", &me, 2, &params(2), &to_bob, &AllowAll, &storage_intent())
-            .unwrap_err();
+    let err = reencrypt(
+        &old,
+        b"ctx",
+        &me,
+        2,
+        &params(2),
+        &to_bob,
+        &AllowAll,
+        &storage_intent(),
+    )
+    .unwrap_err();
     assert!(matches!(err, Error::InvalidArgument(_)), "{err:?}");
 
     // 3. The re-wrap path moves the same record and keeps its identifier. The record carries
@@ -1396,7 +1404,10 @@ fn reencrypt_of_a_signed_record_requires_a_declared_hop() {
         &AllowAll,
     )
     .unwrap();
-    assert_ne!(inspect(&inbound).unwrap().flags & abri_envelope::FLAG_SIGNED, 0);
+    assert_ne!(
+        inspect(&inbound).unwrap().flags & abri_envelope::FLAG_SIGNED,
+        0
+    );
     let other = seal_to(&pt, b"alice", &alice, Some(&secret), 1);
 
     let mut hop = b"abri-relay:".to_vec();
@@ -1422,17 +1433,35 @@ fn reencrypt_of_a_signed_record_requires_a_declared_hop() {
     }];
     let refused = |p: &SealParams<'_>| {
         matches!(
-            reencrypt(&inbound, b"ctx", &me, 2, p, &to_bob, &AllowAll, &storage_intent()),
+            reencrypt(
+                &inbound,
+                b"ctx",
+                &me,
+                2,
+                p,
+                &to_bob,
+                &AllowAll,
+                &storage_intent()
+            ),
             Err(abri_ops::Error::InvalidArgument(_))
         )
     };
 
     // No declared hop.
-    assert!(refused(&SealParams { aad: b"new-ctx", ..params(2) }));
+    assert!(refused(&SealParams {
+        aad: b"new-ctx",
+        ..params(2)
+    }));
     // Bare prefix only.
-    assert!(refused(&SealParams { aad: b"abri-relay:", ..params(2) }));
+    assert!(refused(&SealParams {
+        aad: b"abri-relay:",
+        ..params(2)
+    }));
     // Declared hop of a different record.
-    assert!(refused(&SealParams { aad: &wrong_digest, ..params(2) }));
+    assert!(refused(&SealParams {
+        aad: &wrong_digest,
+        ..params(2)
+    }));
     // Exact hop, but the intent is re-badged.
     assert!(refused(&SealParams {
         aad: &hop,
@@ -1465,7 +1494,11 @@ fn reencrypt_of_a_signed_record_requires_a_declared_hop() {
             b"ctx",
             &me,
             2,
-            &SealParams { aad: &hop3, layers: 2, ..params(2) },
+            &SealParams {
+                aad: &hop3,
+                layers: 2,
+                ..params(2)
+            },
             &to_bob,
             &AllowAll,
             &storage_intent()
@@ -1487,13 +1520,22 @@ fn reencrypt_of_a_signed_record_requires_a_declared_hop() {
         b"ctx",
         &me,
         2,
-        &SealParams { aad: &declared, ..params(2) },
+        &SealParams {
+            aad: &declared,
+            ..params(2)
+        },
         &to_bob,
         &AllowAll,
         &storage_intent(),
     )
     .unwrap();
-    assert_eq!(inspect(&r.record).unwrap().flags & abri_envelope::FLAG_SIGNED, 0);
-    assert_eq!(&*open_as(&r.record, &declared, b"bob", None, &bob).unwrap(), &pt[..]);
+    assert_eq!(
+        inspect(&r.record).unwrap().flags & abri_envelope::FLAG_SIGNED,
+        0
+    );
+    assert_eq!(
+        &*open_as(&r.record, &declared, b"bob", None, &bob).unwrap(),
+        &pt[..]
+    );
     assert!(open_as(&r.record, b"new-ctx", b"bob", None, &bob).is_err());
 }

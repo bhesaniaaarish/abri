@@ -247,7 +247,11 @@ impl MemoryRecordReplayStore {
         Self {
             entries: Mutex::new(BTreeMap::new()),
             capacity: capacity.max(1),
-            sweep: Mutex::new(SweepState { min_exp: u64::MAX, since: 0, walks: 0 }),
+            sweep: Mutex::new(SweepState {
+                min_exp: u64::MAX,
+                since: 0,
+                walks: 0,
+            }),
         }
     }
 
@@ -526,7 +530,13 @@ impl FileRecordReplayStore {
     ///
     /// See [`FileRecordReplayStore::open`]; also [`Error::ReplayStore`] for a keyed file.
     pub fn open_with_capacity(path: impl AsRef<Path>, capacity: usize) -> Result<Self> {
-        Self::open_inner(path.as_ref(), UNBOUND_OWNER, None, capacity, MissingStore::Create)
+        Self::open_inner(
+            path.as_ref(),
+            UNBOUND_OWNER,
+            None,
+            capacity,
+            MissingStore::Create,
+        )
     }
 
     /// Opens an authenticated store keyed by `key`, not bound to an identity.
@@ -540,9 +550,23 @@ impl FileRecordReplayStore {
     /// Returns [`Error::ReplayStore`] when the file is missing (under [`MissingStore::Refuse`]),
     /// its tag does not verify, its generation is below the last one seen or checkpointed, or
     /// it names an owner; [`Error::Format`] when it is malformed; [`Error::Io`] on read errors.
-    pub fn open_keyed(path: impl AsRef<Path>, key: RecordStoreKey, opts: StoreOptions) -> Result<Self> {
-        let auth = StoreAuth { key, checkpoint: opts.checkpoint, generation: AtomicU64::new(0) };
-        Self::open_inner(path.as_ref(), UNBOUND_OWNER, Some(auth), opts.capacity, opts.missing)
+    pub fn open_keyed(
+        path: impl AsRef<Path>,
+        key: RecordStoreKey,
+        opts: StoreOptions,
+    ) -> Result<Self> {
+        let auth = StoreAuth {
+            key,
+            checkpoint: opts.checkpoint,
+            generation: AtomicU64::new(0),
+        };
+        Self::open_inner(
+            path.as_ref(),
+            UNBOUND_OWNER,
+            Some(auth),
+            opts.capacity,
+            opts.missing,
+        )
     }
 
     /// Opens the authenticated store at `path` bound to `identity`, keyed by
@@ -557,7 +581,10 @@ impl FileRecordReplayStore {
         identity: &crate::identity::Identity,
         capacity: usize,
     ) -> Result<Self> {
-        let opts = StoreOptions { capacity, ..StoreOptions::default() };
+        let opts = StoreOptions {
+            capacity,
+            ..StoreOptions::default()
+        };
         Self::open_for_identity_with(path, identity, opts)
     }
 
@@ -577,7 +604,13 @@ impl FileRecordReplayStore {
             checkpoint: opts.checkpoint,
             generation: AtomicU64::new(0),
         };
-        Self::open_inner(path.as_ref(), identity.record_store_owner(), Some(auth), opts.capacity, opts.missing)
+        Self::open_inner(
+            path.as_ref(),
+            identity.record_store_owner(),
+            Some(auth),
+            opts.capacity,
+            opts.missing,
+        )
     }
 
     fn open_inner(
@@ -608,7 +641,10 @@ impl FileRecordReplayStore {
     /// lock. Refuses when a checkpoint records any earlier write: a deleted store is never
     /// silently recreated.
     fn create_if_absent(&self) -> Result<()> {
-        let auth = self.auth.as_ref().ok_or(Error::ReplayStore("record store has no key"))?;
+        let auth = self
+            .auth
+            .as_ref()
+            .ok_or(Error::ReplayStore("record store has no key"))?;
         let _file_lock = self.lock_exclusive()?;
         match std::fs::symlink_metadata(&self.path) {
             Ok(_) => return Ok(()),
@@ -627,7 +663,10 @@ impl FileRecordReplayStore {
     /// Verifies the tag over every byte before the last 32, then parses the version 2 body.
     /// The tag is checked before any field is interpreted.
     fn decode_store(&self, bytes: &[u8]) -> Result<DecodedStore> {
-        let auth = self.auth.as_ref().ok_or(Error::ReplayStore("record store has no key"))?;
+        let auth = self
+            .auth
+            .as_ref()
+            .ok_or(Error::ReplayStore("record store has no key"))?;
         if bytes.len() < AUTH_HEADER_LEN + AUTH_TAG_LEN {
             return Err(Error::ReplayStore("record store tag mismatch"));
         }
@@ -658,12 +697,19 @@ impl FileRecordReplayStore {
             rows.push((id, d.get_u64()?));
         }
         d.end()?;
-        Ok(DecodedStore { owner_fingerprint, generation, rows })
+        Ok(DecodedStore {
+            owner_fingerprint,
+            generation,
+            rows,
+        })
     }
 
     /// Encodes a version 2 file: `2 || owner:32 || generation:u64 || n:u32 || entry* || tag:32`.
     fn encode_store(&self, entries: &BTreeMap<[u8; 16], u64>, generation: u64) -> Result<Vec<u8>> {
-        let auth = self.auth.as_ref().ok_or(Error::ReplayStore("record store has no key"))?;
+        let auth = self
+            .auth
+            .as_ref()
+            .ok_or(Error::ReplayStore("record store has no key"))?;
         let n = u32::try_from(entries.len()).map_err(|_| Error::Format("record store length"))?;
         let mut e = Encoder::with_capacity(AUTH_HEADER_LEN + entries.len() * 24 + AUTH_TAG_LEN);
         e.put_u8(STORE_VERSION_AUTH);
@@ -698,7 +744,9 @@ impl FileRecordReplayStore {
                 Err(e) => return Err(Error::Io(e.kind().to_string())),
             };
             if bytes.first() == Some(&STORE_VERSION_AUTH) {
-                return Err(Error::ReplayStore("record store is keyed; open it with its key"));
+                return Err(Error::ReplayStore(
+                    "record store is keyed; open it with its key",
+                ));
             }
             return self.memory.import_at(&bytes, crate::identity::unix_now()?);
         };
@@ -723,7 +771,8 @@ impl FileRecordReplayStore {
         if cur.verified_len != 0 && len >= cur.verified_len {
             let snap_len = AUTH_HEADER_LEN as u64 + cur.snapshot_rows * 24 + AUTH_TAG_LEN as u64;
             let mut tag = [0u8; 32];
-            f.seek(SeekFrom::Start(snap_len - AUTH_TAG_LEN as u64)).map_err(io)?;
+            f.seek(SeekFrom::Start(snap_len - AUTH_TAG_LEN as u64))
+                .map_err(io)?;
             f.read_exact(&mut tag).map_err(io)?;
             if tag == cur.snapshot_tag {
                 f.seek(SeekFrom::Start(cur.verified_len)).map_err(io)?;
@@ -748,7 +797,9 @@ impl FileRecordReplayStore {
             .ok_or(Error::ReplayStore("record store tag mismatch"))?;
         let decoded = self.decode_store(&bytes[..snap_len])?;
         if !abri_core::ct_eq(&decoded.owner_fingerprint, &self.owner) {
-            return Err(Error::ReplayStore("record store belongs to another identity"));
+            return Err(Error::ReplayStore(
+                "record store belongs to another identity",
+            ));
         }
         let mut snapshot_tag = [0u8; 32];
         snapshot_tag.copy_from_slice(&bytes[snap_len - AUTH_TAG_LEN..snap_len]);
@@ -766,18 +817,26 @@ impl FileRecordReplayStore {
         self.check_generation(auth, next.snapshot_gen + next.entries)?;
         self.memory.merge_bounded(decoded.rows, now)?;
         self.memory.merge_bounded(rows, now)?;
-        auth.generation.fetch_max(next.snapshot_gen + next.entries, Ordering::AcqRel);
+        auth.generation
+            .fetch_max(next.snapshot_gen + next.entries, Ordering::AcqRel);
         *cur = next;
         Ok(())
     }
 
     /// Verifies and merges entries appended after `cur`.
-    fn apply_entries(&self, auth: &StoreAuth, cur: &mut JournalCursor, tail: &[u8], now: u64) -> Result<()> {
+    fn apply_entries(
+        &self,
+        auth: &StoreAuth,
+        cur: &mut JournalCursor,
+        tail: &[u8],
+        now: u64,
+    ) -> Result<()> {
         let mut next = JournalCursor { ..*cur };
         let rows = self.verify_entries(auth, &mut next, tail)?;
         self.check_generation(auth, next.snapshot_gen + next.entries)?;
         self.memory.merge_bounded(rows, now)?;
-        auth.generation.fetch_max(next.snapshot_gen + next.entries, Ordering::AcqRel);
+        auth.generation
+            .fetch_max(next.snapshot_gen + next.entries, Ordering::AcqRel);
         *cur = next;
         Ok(())
     }
@@ -785,7 +844,12 @@ impl FileRecordReplayStore {
     /// Walks whole 56-byte entries, checking each chained tag. A trailing partial entry, or a
     /// final whole entry whose tag fails, is a torn append and is left unread (not counted).
     /// A failing entry with a verified entry after it is a forgery.
-    fn verify_entries(&self, auth: &StoreAuth, cur: &mut JournalCursor, tail: &[u8]) -> Result<Vec<([u8; 16], u64)>> {
+    fn verify_entries(
+        &self,
+        auth: &StoreAuth,
+        cur: &mut JournalCursor,
+        tail: &[u8],
+    ) -> Result<Vec<([u8; 16], u64)>> {
         let whole = tail.len() / JOURNAL_ENTRY_LEN;
         let mut rows = Vec::with_capacity(whole.min(self.memory.capacity));
         for (k, e) in tail.chunks_exact(JOURNAL_ENTRY_LEN).enumerate() {
@@ -823,7 +887,13 @@ impl FileRecordReplayStore {
     /// Appends one chained entry after the verified bytes, cutting any torn tail first, and
     /// makes it durable. Opens the path afresh: the caller holds the store lock and has just
     /// verified this file, so no stale handle can survive a compaction.
-    fn append_entry(&self, auth: &StoreAuth, cur: &mut JournalCursor, id: [u8; 16], exp: u64) -> Result<()> {
+    fn append_entry(
+        &self,
+        auth: &StoreAuth,
+        cur: &mut JournalCursor,
+        id: [u8; 16],
+        exp: u64,
+    ) -> Result<()> {
         use std::io::{Seek, SeekFrom, Write};
         let io = |e: std::io::Error| Error::Io(e.kind().to_string());
         let mut f = std::fs::OpenOptions::new()
@@ -843,7 +913,8 @@ impl FileRecordReplayStore {
         cur.chain = tag;
         cur.entries = index;
         cur.verified_len += JOURNAL_ENTRY_LEN as u64;
-        auth.generation.fetch_max(cur.snapshot_gen + index, Ordering::AcqRel);
+        auth.generation
+            .fetch_max(cur.snapshot_gen + index, Ordering::AcqRel);
         Ok(())
     }
 
@@ -868,14 +939,21 @@ impl FileRecordReplayStore {
     }
 
     /// Keyed commit: lock, incremental reload, check, append, insert, checkpoint, maybe compact.
-    fn commit_keyed(&self, auth: &StoreAuth, record_id: [u8; 16], expires_at: u64, now: u64) -> Result<()> {
+    fn commit_keyed(
+        &self,
+        auth: &StoreAuth,
+        record_id: [u8; 16],
+        expires_at: u64,
+        now: u64,
+    ) -> Result<()> {
         let _file_lock = self.lock_exclusive()?;
         let mut cur = self.journal.lock().unwrap_or_else(|e| e.into_inner());
         self.reload_keyed(auth, &mut cur)?;
         {
             let mut entries = self.memory.lock();
             let prev = entries.get(&record_id).copied();
-            self.memory.commit_locked(&mut entries, record_id, expires_at, now)?;
+            self.memory
+                .commit_locked(&mut entries, record_id, expires_at, now)?;
             if let Err(err) = self.append_entry(auth, &mut cur, record_id, expires_at) {
                 match prev {
                     Some(p) => entries.insert(record_id, p),
@@ -956,8 +1034,6 @@ impl FileRecordReplayStore {
         }
     }
 
-
-
     /// Runs `f` with exclusive cross-process access: takes the store lock, re-reads the file so
     /// every commit made by another process or instance is seen, applies `f` to the entries and
     /// writes them before the lock is released. When `f` or the write fails, the in-memory
@@ -1008,7 +1084,8 @@ impl RecordReplayStore for FileRecordReplayStore {
             Some(auth) => self.commit_keyed(auth, record_id, expires_at, now),
             // Legacy unkeyed store: c-m3 full rewrite, unchanged.
             None => self.with_lock(|entries| {
-                self.memory.commit_locked(entries, record_id, expires_at, now)
+                self.memory
+                    .commit_locked(entries, record_id, expires_at, now)
             }),
         }
     }
@@ -1048,7 +1125,11 @@ mod tests {
             id[..4].copy_from_slice(&i.to_be_bytes());
             s.commit(id, 1_000_000, 10).unwrap();
         }
-        assert_eq!(s.sweep_walks(), 0, "a store with nothing expired must not be walked");
+        assert_eq!(
+            s.sweep_walks(),
+            0,
+            "a store with nothing expired must not be walked"
+        );
         // Once everything has expired and 1024 commits pass, exactly one walk runs.
         for i in 0u32..1024 {
             let mut id = [0xffu8; 16];
@@ -1082,7 +1163,10 @@ mod tests {
         // Into a non-empty store: one held plus three new exceeds three.
         let held = MemoryRecordReplayStore::with_capacity(3);
         held.commit([7; 16], live, now).unwrap();
-        assert_eq!(held.import(&bytes).unwrap_err(), Error::Format(OVER_CAPACITY));
+        assert_eq!(
+            held.import(&bytes).unwrap_err(),
+            Error::Format(OVER_CAPACITY)
+        );
         assert_eq!(held.len(), 1);
 
         // Rows already expired do not count: the same file with past expiries imports.

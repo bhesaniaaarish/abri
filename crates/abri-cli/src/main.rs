@@ -116,6 +116,7 @@ records (every envelope command takes --max-envelope-mib <n>, default 64: the li
   rewrap --id <switch.id> --intent <name> [--intent ...] --to <next peer> --in <file|->
          --out <file|-> [--signer ...] [--authority-signer ...] [--relationship ...]
          [--allow-first-contact] [--migrate] [--anchor <log>] [--max-envelope-mib <n>]
+         [--replay-store <file> [--create-replay-store]]
                                    re-wrap only the data key (payment relay hop);
                                    --migrate opens Compromised strands (orchestrator only)
   inspect <envelope|-> [--max-envelope-mib <n>]
@@ -161,8 +162,14 @@ fn run(args: &[String]) -> CliResult {
         "anchor" => cmd::anchor(rest),
         "seal" => cmd::seal(Parsed::parse(&rest, &["stream"])?),
         "keystore" => cmd::keystore(rest),
-        "open" => cmd::open(Parsed::parse(&rest, &["allow-first-contact", "create-replay-store"])?),
-        "rewrap" => cmd::rewrap(Parsed::parse(&rest, &["allow-first-contact", "migrate"])?),
+        "open" => cmd::open(Parsed::parse(
+            &rest,
+            &["allow-first-contact", "create-replay-store"],
+        )?),
+        "rewrap" => cmd::rewrap(Parsed::parse(
+            &rest,
+            &["allow-first-contact", "migrate", "create-replay-store"],
+        )?),
         "inspect" => cmd::inspect_cmd(Parsed::parse(&rest, &[])?),
         "sign" => cmd::sign(Parsed::parse(&rest, &[])?),
         "verify" => cmd::verify(Parsed::parse(&rest, &[])?),
