@@ -23,7 +23,9 @@ use abri_strands::{
     FrodoKem, FrodoSet, LibcruxMlKem, MlKemSet, RustCryptoMlKem, StrandExt, TwinMlKem, X25519DhKem,
 };
 use common::{hex, sha256, NistDrbg};
-use shake::{ExtendableOutput, Shake128, Shake256, Update, XofReader};
+#[cfg(feature = "hqc")]
+use shake::Shake256;
+use shake::{ExtendableOutput, Shake128, Update, XofReader};
 
 const ML_KEM_768_ACCUMULATED_100: &str =
     "8d65b902f28edc683cebee2872962fd165a4d197c9e24ec74caa4470270df0b7";
