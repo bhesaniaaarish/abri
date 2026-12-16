@@ -288,7 +288,7 @@ header_core = digest2("ABRI-ENV-HEADER-v3", header)
 wrap_core   = digest2("ABRI-ENV-WRAP-CORE-v3", header_core, prefix, be64(e))
 for i = 1..n:  (ct_i, ss_i) = Encaps_i(ek_i)
                ekd_i        = digest2("ABRI-EK-v3", ek_i)     (the recipient hashes its own key)
-T   = lp("ABRI-KEM-v3") || wrap_core
+T   = lp("ABRI-KEM-v4") || lp(wrap_core)
       || lp(ss_1) || lp(ct_1) || lp(ekd_1) || ... || lp(ss_n) || lp(ct_n) || lp(ekd_n)
 k1  = SHA3-256(T)
 k2  = SHA-512/256(T)

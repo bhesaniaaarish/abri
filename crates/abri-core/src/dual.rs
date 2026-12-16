@@ -492,11 +492,11 @@ pub fn dcommit(key: &KeyPair, label: &str) -> [u8; COMMIT_LEN] {
 
 /// Returns the transcript digests `(k1, k2) = (SHA3-256(T), SHA-512/256(T))` of the weave, where
 ///
-/// `T = lp("ABRI-KEM-v3") || header_core || lp(ss_1) || lp(ct_1) || lp(ekd_1) || ...`
+/// `T = lp("ABRI-KEM-v4") || lp(header_core) || lp(ss_1) || lp(ct_1) || lp(ekd_1) || ...`
 ///
-/// over the strands in the order given. As the white paper specifies, `header_core` enters `T`
-/// without a length prefix, so it must be self-delimiting: a fixed-length digest or a
-/// fixed-schema canonical encoding.
+/// over the strands in the order given. Every field, `header_core` included, enters `T` with a
+/// 4-byte big-endian length prefix, so `T` is an injective encoding of
+/// `(header_core, ss_1, ct_1, ekd_1, ...)` for any caller-supplied header, fixed-length or not.
 ///
 /// # Panics
 ///
@@ -507,7 +507,7 @@ pub fn weave_digests(
 ) -> (Zeroizing<[u8; HALF_LEN]>, Zeroizing<[u8; HALF_LEN]>) {
     let mut t = Dual256::new();
     t.update_lp(labels::KEM.as_bytes());
-    t.update(header_core);
+    t.update_lp(header_core);
     for (ss, ct, ekd) in strands {
         t.update_lp(ss);
         t.update_lp(ct);
@@ -609,7 +609,7 @@ mod tests {
 
     fn ref_transcript(header_core: &[u8], strands: &[WeaveStrand<'_>]) -> Vec<u8> {
         let mut t = ref_lp(labels::KEM.as_bytes());
-        t.extend_from_slice(header_core);
+        t.extend(ref_lp(header_core));
         for (ss, ct, ekd) in strands {
             t.extend(ref_lp(ss));
             t.extend(ref_lp(ct));
@@ -1241,6 +1241,21 @@ mod tests {
             &[(b"ab".as_slice(), b"cd".as_slice(), &ekd)],
         );
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn the_weave_transcript_is_injective_in_the_header() {
+        // Header "hdr" with one strand, versus a header that already contains that strand's
+        // encoding and no strands. On 0.1.3 both transcripts are the same byte string.
+        let ekd = ek_digest(b"ek");
+        let (ss, ct) = (b"abc".as_slice(), b"d".as_slice());
+        let mut folded = b"hdr".to_vec();
+        folded.extend(lp(ss));
+        folded.extend(lp(ct));
+        folded.extend(lp(&ekd[..]));
+        let a = weave_digests(b"hdr", &[(ss, ct, &ekd)]);
+        let b = weave_digests(&folded, &[]);
+        assert_ne!((&a.0[..], &a.1[..]), (&b.0[..], &b.1[..]));
     }
 
     #[test]

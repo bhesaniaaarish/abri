@@ -19,6 +19,11 @@ readme.workspace = true
 name = "abri_ffi"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+# No `[lints] workspace = true` here: the workspace table forbids `unsafe_code`, which this
+# C ABI crate needs, and Cargo allows no per-lint override beside `workspace = true`. The
+# remaining lint policy is set by crate attributes in src/lib.rs and checked by
+# tests/lint_policy.rs.
+
 # No third-party crates beyond the workspace.
 [dependencies]
 abri = { path = "../abri", version = "0.1.3" }

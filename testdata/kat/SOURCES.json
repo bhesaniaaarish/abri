@@ -46,12 +46,12 @@
    "sha256": "41266d4121e35b8125c8baa2a4d6868fe7cb8f4464388584c6c9fd547e39cb12"
   },
   {
-   "file": "abri-dual-v1.json",
+   "file": "abri-dual-v2.json",
    "source": "generated once by crates/abri-core/tests/abri_dual_kat.rs (ABRI_REGEN_KAT=1)",
-   "fetched": "2026-12-13",
+   "fetched": "2026-12-16",
    "modified": false,
    "tests": "crates/abri-core/tests/abri_dual_kat.rs",
-   "sha256": "948218a087c2873d2b8982fe5a92a721c5bc74eb1b75f635691d1b7160e3c9af"
+   "sha256": "2cc82140166446997ee57c96a747e3ed5425bce9eb30cfe1a0e395b66c6dce50"
   }
  ]
 }

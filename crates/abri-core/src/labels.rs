@@ -51,8 +51,8 @@ const _: () = assert!(MAX_LEN < 125, "labels::MAX_LEN must stay below 125 bytes"
 // Key establishment and key derivation (abri-core)
 // ---------------------------------------------------------------------------------------------
 
-/// Prefix of the weave transcript `T`.
-pub const KEM: &str = "ABRI-KEM-v3";
+/// Prefix of the weave transcript `T`. Version 4: `header_core` enters `T` length-prefixed.
+pub const KEM: &str = "ABRI-KEM-v4";
 
 /// Label of an encapsulation key digest, `ekd_i = digest2(EK, [ek_i])`.
 pub const EK: &str = "ABRI-EK-v3";
@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn decision_labels_have_their_exact_values() {
-        assert_eq!(KEM, "ABRI-KEM-v3");
+        assert_eq!(KEM, "ABRI-KEM-v4");
         assert_eq!(EK, "ABRI-EK-v3");
         assert_eq!(WEAVE_K, "ABRI-WEAVE-K-v3");
         assert_eq!(WEAVE_H, "ABRI-WEAVE-H-v3");

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Aarish Bhesania
 
-//! Frozen known-answer vectors of Abri's own dual constructions (testdata/kat/abri-dual-v1.json)
+//! Frozen known-answer vectors of Abri's own dual constructions (testdata/kat/abri-dual-v2.json)
 //! and the label rules seen through the public interface.
 //!
 //! The vector file was generated once from this code and is never regenerated silently: any
@@ -20,7 +20,7 @@ use abri_core::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha512};
 
-const FILE: &str = "abri-dual-v1.json";
+const FILE: &str = "abri-dual-v2.json";
 
 fn path() -> PathBuf {
     [
@@ -184,7 +184,7 @@ fn generate() -> Value {
     let mut sd = StreamDigest2::new(labels::ENV_BODY);
     sd.update(&data);
     json!({
-        "format": "abri-dual-v1",
+        "format": "abri-dual-v2",
         "note": "Frozen outputs of the Abri dual constructions; see crates/abri-core/tests/abri_dual_kat.rs.",
         "dkdf": dkdf_v, "dkdf_pair": pair_v, "dkdf_split": split_v, "dcommit": commit_v,
         "weave": weave_v, "digest2": digest_v,
@@ -200,7 +200,7 @@ fn frozen_dual_vectors() {
         panic!("{FILE} regenerated; review the change, then run again without ABRI_REGEN_KAT");
     }
     let v: Value = serde_json::from_str(&std::fs::read_to_string(path()).unwrap()).unwrap();
-    assert_eq!(v["format"], "abri-dual-v1");
+    assert_eq!(v["format"], "abri-dual-v2");
     let list = |k: &str| v[k].as_array().unwrap().clone();
     let mut checked = 0;
     for t in list("dkdf") {

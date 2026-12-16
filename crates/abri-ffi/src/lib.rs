@@ -16,6 +16,11 @@
 //!
 //! Part of Abri by Aarish Bhesania: encryption that survives quantum and AI attacks.
 
+// Lint policy. This crate is the one workspace member that may contain unsafe code, so it does
+// not inherit `[workspace.lints]` (which forbids `unsafe_code`). Every other workspace lint and
+// the per-crate `missing_docs` rule of the other crates are set here instead; the test
+// `tests/lint_policy.rs` fails if the workspace table gains a lint that is not mirrored here.
+#![deny(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]
 #![allow(non_camel_case_types)]
 #![allow(clippy::missing_safety_doc)]
