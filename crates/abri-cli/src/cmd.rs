@@ -223,22 +223,31 @@ fn engine_for(anchor: Option<&(String, AnchorPin)>, max_envelope: usize) -> CliR
 /// deleted store never starts empty without the operator asking for it.
 fn replay_store_arg(
     p: &mut Parsed,
+    id: &abri::Identity,
 ) -> CliResult<Option<std::sync::Arc<dyn abri::RecordReplayStore>>> {
     let create = p.flag("create-replay-store");
     match p.opt("replay-store")? {
         None if create => Err(usage("--create-replay-store needs --replay-store <file>")),
         None => Ok(None),
         Some(path) => {
-            if !create && !std::path::Path::new(&path).exists() {
-                return Err(usage(format!(
-                    "replay store {path} does not exist; give --create-replay-store to start a \
-                     new one (a new store forgets every record opened before)"
-                )));
-            }
-            // Open the store before any key work: a store that cannot be read stops the open;
+            // Open the store before any key work: a store that cannot be read, is missing
+            // without --create-replay-store, fails its tag or was rolled back stops the open;
             // it is never downgraded to a per-process store.
-            let store = abri::FileRecordReplayStore::open(&path)
-                .map_err(|e| crypto("replay store", e))?;
+            let opts = abri::StoreOptions {
+                missing: if create { abri::MissingStore::Create } else { abri::MissingStore::Refuse },
+                ..abri::StoreOptions::default()
+            };
+            let store = abri::FileRecordReplayStore::open_for_identity_with(&path, id, opts)
+                .map_err(|e| {
+                    if !create && e == abri::Error::ReplayStore("record store file missing") {
+                        usage(format!(
+                            "replay store {path} does not exist; give --create-replay-store to \
+                             start a new one (a new store forgets every record opened before)"
+                        ))
+                    } else {
+                        crypto("replay store", e)
+                    }
+                })?;
             let store: std::sync::Arc<dyn abri::RecordReplayStore> = std::sync::Arc::new(store);
             Ok(Some(store))
         }
@@ -747,7 +756,7 @@ pub fn open(mut p: Parsed) -> CliResult {
     let anchor = anchor_args(&mut p)?;
     let max = max_envelope(&mut p)?;
     let max_stream = max_stream(&mut p)?;
-    let replay = replay_store_arg(&mut p)?;
+    let replay = replay_store_arg(&mut p, &id)?;
     let expect = expectation(&mut p)?;
     p.done()?;
     let engine = engine_for(anchor.as_ref(), max)?;

@@ -95,8 +95,9 @@ static int round_trip(const abri_engine *engine, int profile, const char *intent
     return 0;
 }
 
-static int signed_round_trip(const abri_engine *engine)
+static int signed_round_trip(const abri_engine *plain_engine, const char *store_path)
 {
+    abri_engine *engine = NULL;
     const char *message = "715204";
     abri_identity *bank = NULL, *payer = NULL, *stranger = NULL;
     abri_buffer bank_pub = {NULL, 0}, secret = {NULL, 0}, peer = {NULL, 0};
@@ -109,7 +110,10 @@ static int signed_round_trip(const abri_engine *engine)
     CHECK(abri_identity_generate(ABRI_PROFILE_COMPACT, (const uint8_t *)"bank", 4, &bank));
     CHECK(abri_identity_generate(ABRI_PROFILE_COMPACT, (const uint8_t *)"payer", 5, &payer));
     CHECK(abri_identity_generate(ABRI_PROFILE_COMPACT, (const uint8_t *)"stranger", 8, &stranger));
-    CHECK(abri_identity_public(engine, bank, &bank_pub));
+    /* payment-otp is single-use: its records open only on an engine with a durable store keyed
+     * by the receiving identity. */
+    CHECK(abri_engine_new_with_record_store(bank, store_path, 0, &engine));
+    CHECK(abri_identity_public(plain_engine, bank, &bank_pub));
     CHECK(abri_identity_public(engine, payer, &payer_pub));
     CHECK(abri_identity_public(engine, stranger, &stranger_pub));
     CHECK(abri_secret_generate(&secret));
@@ -189,6 +193,7 @@ static int signed_round_trip(const abri_engine *engine)
     abri_buffer_free(&stranger_pub);
     abri_buffer_free(&payer_pub);
     abri_buffer_free(&bank_pub);
+    abri_engine_free(engine);
     abri_identity_free(stranger);
     abri_identity_free(payer);
     abri_identity_free(bank);
@@ -203,15 +208,14 @@ int main(int argc, char **argv)
         return 2;
     }
     printf("abri %s\n", abri_version());
-    /* payment-otp is single-use: its records open only on an engine with a durable store. */
-    CHECK(abri_engine_new_with_record_store(argv[1], 0, &engine));
+    CHECK(abri_engine_new(&engine));
     if (round_trip(engine, ABRI_PROFILE_COMPACT, "compact", "beneficiary-bank", 0) != 0) {
         return 1;
     }
     if (round_trip(engine, ABRI_PROFILE_DEFAULT, "default", "beneficiary-bank", 1) != 0) {
         return 1;
     }
-    if (signed_round_trip(engine) != 0) {
+    if (signed_round_trip(engine, argv[1]) != 0) {
         return 1;
     }
     abri_engine_free(engine);

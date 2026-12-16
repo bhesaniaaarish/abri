@@ -733,3 +733,138 @@ fn two_processes_interleaved_commits_both_survive() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(lock);
 }
+
+/// Test checkpoint that a test can inspect; stands in for a TPM counter.
+#[derive(Debug, Default)]
+struct H3Checkpoint(Mutex<u64>);
+
+impl GenerationCheckpoint for H3Checkpoint {
+    fn load(&self) -> abri::error::Result<u64> {
+        Ok(*self.0.lock().unwrap())
+    }
+    fn store(&self, g: u64) -> abri::error::Result<()> {
+        let mut v = self.0.lock().unwrap();
+        *v = (*v).max(g);
+        Ok(())
+    }
+}
+
+fn h3_path(tag: &str) -> std::path::PathBuf {
+    let p = std::env::temp_dir().join(format!("abri-h3a-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_file(&p);
+    p
+}
+
+fn h3_opts(missing: MissingStore, cp: Option<Arc<H3Checkpoint>>) -> StoreOptions {
+    StoreOptions {
+        capacity: 64,
+        missing,
+        checkpoint: cp.map(|c| c as Arc<dyn GenerationCheckpoint>),
+    }
+}
+
+/// FIX-H3: forging, emptying, deleting and rolling back the store file are all refused.
+#[test]
+fn h3_store_refuses_forgery_truncation_deletion_and_rollback() {
+    let key = RecordStoreKey::from_bytes(&[7u8; 64]);
+    let path = h3_path("main");
+    let t = now();
+
+    // Absence is refused unless creation is asked for (0.1.3: missing file = empty store).
+    assert_eq!(
+        FileRecordReplayStore::open_keyed(&path, key.clone(), h3_opts(MissingStore::Refuse, None))
+            .unwrap_err(),
+        Error::ReplayStore("record store file missing")
+    );
+    let cp = Arc::new(H3Checkpoint::default());
+    let s = FileRecordReplayStore::open_keyed(
+        &path,
+        key.clone(),
+        h3_opts(MissingStore::Create, Some(cp.clone())),
+    )
+    .unwrap();
+    s.commit([1; 16], t + 3_600, t).unwrap();
+    let gen1 = std::fs::read(&path).unwrap();
+    s.commit([2; 16], t + 3_600, t).unwrap();
+    assert_eq!(*cp.0.lock().unwrap(), 2);
+
+    // Forgery: flip one entry byte (0.1.3: accepted, no tag).
+    let mut forged = std::fs::read(&path).unwrap();
+    forged[1 + 32 + 8 + 4] ^= 1;
+    std::fs::write(&path, &forged).unwrap();
+    assert_eq!(s.seen(&[1; 16], t).unwrap_err(), Error::ReplayStore("record store tag mismatch"));
+
+    // Truncation to an empty legacy store (0.1.3: accepted, every record opens again).
+    std::fs::write(&path, [1u8, 0, 0, 0, 0]).unwrap();
+    assert!(s.seen(&[1; 16], t).is_err());
+
+    // In-process rollback to the older, correctly tagged generation 1.
+    std::fs::write(&path, &gen1).unwrap();
+    assert_eq!(s.seen(&[2; 16], t).unwrap_err(), Error::ReplayStore("record store rolled back"));
+
+    // Restart with the checkpoint: the rollback is still refused.
+    assert_eq!(
+        FileRecordReplayStore::open_keyed(&path, key.clone(), h3_opts(MissingStore::Refuse, Some(cp.clone())))
+            .unwrap_err(),
+        Error::ReplayStore("record store rolled back")
+    );
+
+    // Deletion, then a create request: refused because the checkpoint saw writes.
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        FileRecordReplayStore::open_keyed(&path, key.clone(), h3_opts(MissingStore::Create, Some(cp)))
+            .unwrap_err(),
+        Error::ReplayStore("record store file missing")
+    );
+
+    // A wrong key never verifies, and the legacy opener refuses a keyed file.
+    let fresh = h3_path("other");
+    FileRecordReplayStore::open_keyed(&fresh, key.clone(), h3_opts(MissingStore::Create, None)).unwrap();
+    assert!(FileRecordReplayStore::open_keyed(
+        &fresh,
+        RecordStoreKey::from_bytes(&[8u8; 64]),
+        h3_opts(MissingStore::Refuse, None)
+    )
+    .is_err());
+    assert!(FileRecordReplayStore::open(&fresh).is_err());
+
+    for p in [&path, &fresh] {
+        let _ = std::fs::remove_file(p);
+        let mut l = p.as_os_str().to_os_string();
+        l.push(".lock");
+        let _ = std::fs::remove_file(l);
+    }
+}
+
+/// FIX-H3 (M-14): a store written for one identity is refused by another and by an unbound
+/// opener, and accepted again by its owner.
+#[test]
+fn a_store_from_another_identity_is_refused() {
+    let path = std::env::temp_dir().join(format!("abri-h3b-owner-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let bank = Identity::generate(b"bank").unwrap();
+    let other = Identity::generate(b"other").unwrap();
+    assert_ne!(bank.record_store_owner(), other.record_store_owner());
+    {
+        let s = FileRecordReplayStore::open_for_identity_with(&path, &bank, StoreOptions { capacity: 16, missing: MissingStore::Create, checkpoint: None }).unwrap();
+        s.commit([1; 16], now() + 3_600, now()).unwrap();
+    }
+    // Another identity derives another key, so the tag check (made before any field is
+    // read) refuses the file before the owner field is compared.
+    assert_eq!(
+        FileRecordReplayStore::open_for_identity(&path, &other, 16).unwrap_err(),
+        Error::ReplayStore("record store tag mismatch")
+    );
+    // The right key without the identity binding is refused by the owner field.
+    assert_eq!(
+        FileRecordReplayStore::open_keyed(&path, bank.record_store_key(), StoreOptions::default())
+            .unwrap_err(),
+        Error::ReplayStore("record store belongs to another identity")
+    );
+    assert!(FileRecordReplayStore::open(&path).is_err());
+    let back = FileRecordReplayStore::open_for_identity(&path, &bank, 16).unwrap();
+    assert!(back.seen(&[1; 16], now()).unwrap());
+    let lock = back.lock_path().to_path_buf();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(lock);
+}

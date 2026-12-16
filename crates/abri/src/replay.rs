@@ -21,7 +21,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use abri_core::{Decoder, Encoder};
 
@@ -32,6 +33,124 @@ pub const DEFAULT_RECORD_STORE_CAPACITY: usize = 1 << 20;
 
 /// Format version of [`MemoryRecordReplayStore::export`].
 const STORE_VERSION: u8 = 1;
+
+/// Error returned when an imported store holds more live identifiers than the capacity.
+const OVER_CAPACITY: &str = "record store holds more live identifiers than its capacity";
+
+/// Version byte of the authenticated file store format (FIX-H3).
+const STORE_VERSION_AUTH: u8 = 2;
+
+/// Fixed bytes of a version 2 file around the entries:
+/// version (1) + owner (32) + generation (8) + count (4) before, tag (32) after.
+const AUTH_HEADER_LEN: usize = 1 + 32 + 8 + 4;
+const AUTH_TAG_LEN: usize = 32;
+
+/// Owner fingerprint of a store opened without an identity (part 2 uses the same constant).
+const UNBOUND_OWNER: [u8; 32] = [0u8; 32];
+
+/// Secret key that authenticates a record replay store file. It zeroizes on drop and never
+/// prints its bytes.
+#[derive(Clone, Debug)]
+pub struct RecordStoreKey(abri_core::KeyPair);
+
+impl RecordStoreKey {
+    /// Builds a key from 64 stored bytes (first half keys KMAC256, second half HMAC-SHA-512).
+    pub fn from_bytes(bytes: &[u8; 64]) -> Self {
+        let mut pair = abri_core::KeyPair::zero();
+        pair.k.copy_from_slice(&bytes[..32]);
+        pair.h.copy_from_slice(&bytes[32..]);
+        Self(pair)
+    }
+
+    /// Draws a fresh key from the operating system random number generator. Store it outside
+    /// the store directory; a lost key makes the store unreadable (fail closed).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Random`] when the operating system cannot supply randomness.
+    pub fn random() -> Result<Self> {
+        abri_core::KeyPair::random().map(Self).map_err(Error::from)
+    }
+
+    pub(crate) fn from_pair(pair: abri_core::KeyPair) -> Self {
+        Self(pair)
+    }
+
+    fn tag(&self, body: &[u8], label: &str) -> [u8; AUTH_TAG_LEN] {
+        let t = abri_core::dkdf(&self.0, body, label);
+        let mut out = [0u8; AUTH_TAG_LEN];
+        out.copy_from_slice(&t[..]);
+        out
+    }
+}
+
+/// The last store generation, kept where an attacker who can replace the store file cannot
+/// roll it back too: a TPM or HSM monotonic counter, a remote service, or a file in another
+/// trust domain. Without one, a restarted process accepts any correctly tagged older file.
+pub trait GenerationCheckpoint: std::fmt::Debug + Send + Sync {
+    /// Returns the highest generation stored, or 0 when none was ever stored.
+    ///
+    /// # Errors
+    ///
+    /// Any error makes the store refuse the read (fail closed).
+    fn load(&self) -> Result<u64>;
+
+    /// Records `generation`. Called after each successful file write, with strictly
+    /// increasing values.
+    ///
+    /// # Errors
+    ///
+    /// Any error makes the commit report failure (fail closed; see the rustdoc of
+    /// [`FileRecordReplayStore::open_keyed`]).
+    fn store(&self, generation: u64) -> Result<()>;
+}
+
+/// What a keyed store does when its file is absent at open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissingStore {
+    /// Refuse to open (the default). A deleted store is an error, never an empty store.
+    Refuse,
+    /// Create an empty store, only when the checkpoint (if any) has never recorded a write.
+    Create,
+}
+
+/// Options of a keyed store.
+#[derive(Clone, Debug)]
+pub struct StoreOptions {
+    /// Maximum number of live identifiers.
+    pub capacity: usize,
+    /// Absence policy at open.
+    pub missing: MissingStore,
+    /// Optional out-of-file generation checkpoint.
+    pub checkpoint: Option<Arc<dyn GenerationCheckpoint>>,
+}
+
+impl Default for StoreOptions {
+    fn default() -> Self {
+        Self {
+            capacity: DEFAULT_RECORD_STORE_CAPACITY,
+            missing: MissingStore::Refuse,
+            checkpoint: None,
+        }
+    }
+}
+
+/// Authentication state of a keyed store.
+#[derive(Debug)]
+struct StoreAuth {
+    key: RecordStoreKey,
+    checkpoint: Option<Arc<dyn GenerationCheckpoint>>,
+    /// Highest generation this instance has accepted or written.
+    generation: AtomicU64,
+}
+
+/// A decoded, authenticated store file (part 2 names this type in its hooks).
+#[derive(Debug)]
+struct DecodedStore {
+    owner_fingerprint: [u8; 32],
+    generation: u64,
+    rows: Vec<([u8; 16], u64)>,
+}
 
 /// Remembers the identifiers of records already opened.
 ///
@@ -109,12 +228,27 @@ impl MemoryRecordReplayStore {
         e.finish()
     }
 
-    /// Adds the identifiers of [`MemoryRecordReplayStore::export`] to the store.
+    /// Adds the identifiers of [`MemoryRecordReplayStore::export`] to the store. Identifiers
+    /// already expired at the current wall clock are skipped.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] for malformed input; nothing is added then.
+    /// Returns [`Error::Format`] for malformed input or when the store would then hold more
+    /// live identifiers than its capacity, and [`Error::Clock`] when the clock is unavailable;
+    /// nothing is added then.
     pub fn import(&self, bytes: &[u8]) -> Result<()> {
+        self.import_at(bytes, crate::identity::unix_now()?)
+    }
+
+    /// Like [`MemoryRecordReplayStore::import`] with an explicit `now`, so a caller with an
+    /// injected clock passes the engine clock.
+    ///
+    /// # Errors
+    ///
+    /// See [`MemoryRecordReplayStore::import`].
+    pub fn import_at(&self, bytes: &[u8], now: u64) -> Result<()> {
+        // PART-1 HOOK: part 1 replaces this decode with the authenticated version 2 decode
+        // (MAC, generation, expiry ceiling) and passes its rows to `merge_bounded`.
         let mut d = Decoder::new(bytes);
         if d.get_u8()? != STORE_VERSION {
             return Err(Error::Format("unknown record store version"));
@@ -123,7 +257,7 @@ impl MemoryRecordReplayStore {
         if n.saturating_mul(24) != d.remaining() {
             return Err(Error::Format("record store length"));
         }
-        let mut read = Vec::with_capacity(n);
+        let mut read = Vec::with_capacity(n.min(self.capacity));
         for _ in 0..n {
             let mut id = [0u8; 16];
             for b in &mut id {
@@ -132,8 +266,33 @@ impl MemoryRecordReplayStore {
             read.push((id, d.get_u64()?));
         }
         d.end()?;
+        self.merge_bounded(read, now)
+    }
+
+    /// Merges decoded rows into the store, all or nothing: rows expired at `now` are skipped,
+    /// a known identifier keeps the later expiry, and the merge is refused when the live
+    /// identifiers after it (rows already held plus new ones, both counted at `now`) would
+    /// exceed the capacity. Every import path, including the file store's reload, ends here.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] with [`OVER_CAPACITY`]; nothing is added then.
+    pub(crate) fn merge_bounded(&self, read: Vec<([u8; 16], u64)>, now: u64) -> Result<()> {
         let mut entries = self.lock();
+        let held_live = entries.values().filter(|exp| **exp >= now).count();
+        let mut new_live = 0usize;
+        for (id, exp) in &read {
+            if *exp >= now && !entries.get(id).is_some_and(|e| *e >= now) {
+                new_live += 1;
+            }
+        }
+        if held_live.saturating_add(new_live) > self.capacity {
+            return Err(Error::Format(OVER_CAPACITY));
+        }
         for (id, exp) in read {
+            if exp < now {
+                continue;
+            }
             let e = entries.entry(id).or_insert(exp);
             *e = (*e).max(exp);
         }
@@ -190,11 +349,24 @@ const STORE_LOCK_POLL: std::time::Duration = std::time::Duration::from_millis(5)
 /// the sidecar; keep it beside the store and do not name another store `<path>.lock`.
 /// Advisory locks are only honoured by processes that take them, and some network file systems
 /// do not implement them: keep the store on a local file system.
+/// A store opened with [`FileRecordReplayStore::open_keyed`] or
+/// [`FileRecordReplayStore::open_for_identity`] is authenticated: every byte of the file is
+/// covered by a keyed tag, a missing file is an error, and every write increments a generation
+/// that the store refuses to see go backwards. Rollback to an older, correctly tagged file is
+/// detected within a process lifetime always, and across restarts only with a
+/// [`GenerationCheckpoint`]. [`FileRecordReplayStore::open`] keeps the unauthenticated
+/// version 1 format for compatibility and must not be used where the file is exposed to
+/// anyone who must not reset the store.
 #[derive(Debug)]
 pub struct FileRecordReplayStore {
     path: PathBuf,
     lock_path: PathBuf,
     memory: MemoryRecordReplayStore,
+    /// Owner fingerprint written into, and required from, the authenticated header
+    /// ([`UNBOUND_OWNER`] when no identity is bound).
+    owner: [u8; 32],
+    /// `Some` for a keyed (version 2) store, `None` for the legacy version 1 store.
+    auth: Option<StoreAuth>,
 }
 
 /// An exclusive cross-process lock on a store's sidecar file. Dropping the guard unlocks it,
@@ -258,22 +430,230 @@ impl FileRecordReplayStore {
         Self::open_with_capacity(path, DEFAULT_RECORD_STORE_CAPACITY)
     }
 
-    /// Like [`FileRecordReplayStore::open`], keeping at most `capacity` identifiers.
+    /// Like [`FileRecordReplayStore::open`], keeping at most `capacity` identifiers. Legacy,
+    /// unauthenticated version 1 store: a missing file is an empty store. It refuses a version 2
+    /// (keyed) file, so it can never strip a keyed store's tag by rewriting it.
     ///
     /// # Errors
     ///
-    /// See [`FileRecordReplayStore::open`].
+    /// See [`FileRecordReplayStore::open`]; also [`Error::ReplayStore`] for a keyed file.
     pub fn open_with_capacity(path: impl AsRef<Path>, capacity: usize) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
+        Self::open_inner(path.as_ref(), UNBOUND_OWNER, None, capacity, MissingStore::Create)
+    }
+
+    /// Opens an authenticated store keyed by `key`, not bound to an identity.
+    ///
+    /// When the checkpoint fails to store a generation after a successful file write, the
+    /// commit returns the error and is not kept in memory; the identifier is in the file, so
+    /// the record stays refused after the next reload (fail closed).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReplayStore`] when the file is missing (under [`MissingStore::Refuse`]),
+    /// its tag does not verify, its generation is below the last one seen or checkpointed, or
+    /// it names an owner; [`Error::Format`] when it is malformed; [`Error::Io`] on read errors.
+    pub fn open_keyed(path: impl AsRef<Path>, key: RecordStoreKey, opts: StoreOptions) -> Result<Self> {
+        let auth = StoreAuth { key, checkpoint: opts.checkpoint, generation: AtomicU64::new(0) };
+        Self::open_inner(path.as_ref(), UNBOUND_OWNER, Some(auth), opts.capacity, opts.missing)
+    }
+
+    /// Opens the authenticated store at `path` bound to `identity`, keyed by
+    /// [`crate::identity::Identity::record_store_key`], refusing a missing file.
+    ///
+    /// # Errors
+    ///
+    /// See [`FileRecordReplayStore::open_keyed`]; also [`Error::ReplayStore`] when the file
+    /// belongs to another identity.
+    pub fn open_for_identity(
+        path: impl AsRef<Path>,
+        identity: &crate::identity::Identity,
+        capacity: usize,
+    ) -> Result<Self> {
+        let opts = StoreOptions { capacity, ..StoreOptions::default() };
+        Self::open_for_identity_with(path, identity, opts)
+    }
+
+    /// Like [`FileRecordReplayStore::open_for_identity`] with explicit options (absence policy
+    /// and checkpoint).
+    ///
+    /// # Errors
+    ///
+    /// See [`FileRecordReplayStore::open_for_identity`].
+    pub fn open_for_identity_with(
+        path: impl AsRef<Path>,
+        identity: &crate::identity::Identity,
+        opts: StoreOptions,
+    ) -> Result<Self> {
+        let auth = StoreAuth {
+            key: identity.record_store_key(),
+            checkpoint: opts.checkpoint,
+            generation: AtomicU64::new(0),
+        };
+        Self::open_inner(path.as_ref(), identity.record_store_owner(), Some(auth), opts.capacity, opts.missing)
+    }
+
+    fn open_inner(
+        path: &Path,
+        owner: [u8; 32],
+        auth: Option<StoreAuth>,
+        capacity: usize,
+        missing: MissingStore,
+    ) -> Result<Self> {
+        let path = path.to_path_buf();
         let lock_path = lock_path_for(&path);
         let store = Self {
             path,
             lock_path,
             memory: MemoryRecordReplayStore::with_capacity(capacity),
+            owner,
+            auth,
         };
-        // The store file is replaced by rename, so this unlocked read sees a whole version.
+        if store.auth.is_some() && missing == MissingStore::Create {
+            store.create_if_absent()?;
+        }
         store.reload()?;
         Ok(store)
+    }
+
+    /// Creates an empty keyed store at generation 0 when the file is absent, under the store
+    /// lock. Refuses when a checkpoint records any earlier write: a deleted store is never
+    /// silently recreated.
+    fn create_if_absent(&self) -> Result<()> {
+        let auth = self.auth.as_ref().ok_or(Error::ReplayStore("record store has no key"))?;
+        let _file_lock = self.lock_exclusive()?;
+        match std::fs::symlink_metadata(&self.path) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Error::Io(e.kind().to_string())),
+        }
+        if let Some(cp) = &auth.checkpoint {
+            if cp.load()? != 0 {
+                return Err(Error::ReplayStore("record store file missing"));
+            }
+        }
+        let bytes = self.encode_store(&BTreeMap::new(), 0)?;
+        crate::fsio::write_private_atomic(&self.path, &bytes)
+    }
+
+    /// Verifies the tag over every byte before the last 32, then parses the version 2 body.
+    /// The tag is checked before any field is interpreted.
+    fn decode_store(&self, bytes: &[u8]) -> Result<DecodedStore> {
+        let auth = self.auth.as_ref().ok_or(Error::ReplayStore("record store has no key"))?;
+        if bytes.len() < AUTH_HEADER_LEN + AUTH_TAG_LEN {
+            return Err(Error::ReplayStore("record store tag mismatch"));
+        }
+        let (body, tag) = bytes.split_at(bytes.len() - AUTH_TAG_LEN);
+        let want = auth.key.tag(body, abri_core::labels::RECORD_STORE);
+        if !abri_core::ct_eq(&want, tag) {
+            return Err(Error::ReplayStore("record store tag mismatch"));
+        }
+        let mut d = Decoder::new(body);
+        if d.get_u8()? != STORE_VERSION_AUTH {
+            return Err(Error::Format("unknown record store version"));
+        }
+        let mut owner_fingerprint = [0u8; 32];
+        for b in &mut owner_fingerprint {
+            *b = d.get_u8()?;
+        }
+        let generation = d.get_u64()?;
+        let n = d.get_u32()? as usize;
+        if n.checked_mul(24) != Some(d.remaining()) {
+            return Err(Error::Format("record store length"));
+        }
+        let mut rows = Vec::with_capacity(n.min(self.memory.capacity));
+        for _ in 0..n {
+            let mut id = [0u8; 16];
+            for b in &mut id {
+                *b = d.get_u8()?;
+            }
+            rows.push((id, d.get_u64()?));
+        }
+        d.end()?;
+        Ok(DecodedStore { owner_fingerprint, generation, rows })
+    }
+
+    /// Encodes a version 2 file: `2 || owner:32 || generation:u64 || n:u32 || entry* || tag:32`.
+    fn encode_store(&self, entries: &BTreeMap<[u8; 16], u64>, generation: u64) -> Result<Vec<u8>> {
+        let auth = self.auth.as_ref().ok_or(Error::ReplayStore("record store has no key"))?;
+        let n = u32::try_from(entries.len()).map_err(|_| Error::Format("record store length"))?;
+        let mut e = Encoder::with_capacity(AUTH_HEADER_LEN + entries.len() * 24 + AUTH_TAG_LEN);
+        e.put_u8(STORE_VERSION_AUTH);
+        for b in &self.owner {
+            e.put_u8(*b);
+        }
+        e.put_u64(generation).put_u32(n);
+        for (id, exp) in entries.iter() {
+            for b in id {
+                e.put_u8(*b);
+            }
+            e.put_u64(*exp);
+        }
+        let mut out = e.finish();
+        let tag = auth.key.tag(&out, abri_core::labels::RECORD_STORE);
+        out.extend_from_slice(&tag);
+        Ok(out)
+    }
+
+    /// Re-reads the store file and merges it into memory (identifiers are only added, keeping
+    /// the later expiry, capacity enforced by part 2's `merge_bounded`).
+    ///
+    /// Keyed store: a missing file, a bad tag, a foreign owner or a generation below the
+    /// highest seen by this instance or recorded by the checkpoint is refused.
+    /// Legacy store: a missing file is empty; a version 2 file is refused.
+    fn reload(&self) -> Result<()> {
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return match self.auth {
+                    Some(_) => Err(Error::ReplayStore("record store file missing")),
+                    None => Ok(()),
+                };
+            }
+            Err(e) => return Err(Error::Io(e.kind().to_string())),
+        };
+        let now = crate::identity::unix_now()?;
+        let Some(auth) = self.auth.as_ref() else {
+            if bytes.first() == Some(&STORE_VERSION_AUTH) {
+                return Err(Error::ReplayStore("record store is keyed; open it with its key"));
+            }
+            return self.memory.import_at(&bytes, now);
+        };
+        let decoded = self.decode_store(&bytes)?;
+        if !abri_core::ct_eq(&decoded.owner_fingerprint, &self.owner) {
+            return Err(Error::ReplayStore("record store belongs to another identity"));
+        }
+        let mut floor = auth.generation.load(Ordering::Acquire);
+        if let Some(cp) = &auth.checkpoint {
+            floor = floor.max(cp.load()?);
+        }
+        if decoded.generation < floor {
+            return Err(Error::ReplayStore("record store rolled back"));
+        }
+        self.memory.merge_bounded(decoded.rows, now)?;
+        auth.generation.fetch_max(decoded.generation, Ordering::AcqRel);
+        Ok(())
+    }
+
+    /// Writes `entries` atomically. Keyed store: at the next generation, then records that
+    /// generation in the checkpoint. Called only from `with_lock`, after `reload`, so the
+    /// generation read here is the file's current one.
+    ///
+    /// FIX-M4 replaces the full rewrite with an authenticated journal append.
+    fn flush(&self, entries: &BTreeMap<[u8; 16], u64>) -> Result<()> {
+        let Some(auth) = self.auth.as_ref() else {
+            return crate::fsio::write_private_atomic(&self.path, &encode_entries(entries));
+        };
+        let next = auth
+            .generation
+            .load(Ordering::Acquire)
+            .checked_add(1)
+            .ok_or(Error::ReplayStore("record store generation exhausted"))?;
+        crate::fsio::write_private_atomic(&self.path, &self.encode_store(entries, next)?)?;
+        auth.generation.fetch_max(next, Ordering::AcqRel);
+        if let Some(cp) = &auth.checkpoint {
+            cp.store(next)?;
+        }
+        Ok(())
     }
 
     /// Returns the number of identifiers kept.
@@ -317,24 +697,7 @@ impl FileRecordReplayStore {
         }
     }
 
-    /// Re-reads the store file and merges it into memory (identifiers are only added, keeping
-    /// the later expiry). A missing file is an empty store.
-    ///
-    /// FIX-H3 replaces the `import` call with its authenticated, generation-checked import.
-    fn reload(&self) -> Result<()> {
-        match std::fs::read(&self.path) {
-            Ok(bytes) => self.memory.import(&bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(Error::Io(e.kind().to_string())),
-        }
-    }
 
-    /// Writes `entries` to the store file atomically.
-    ///
-    /// FIX-M4 replaces this full rewrite with a journal append.
-    fn flush(&self, entries: &BTreeMap<[u8; 16], u64>) -> Result<()> {
-        crate::fsio::write_private_atomic(&self.path, &encode_entries(entries))
-    }
 
     /// Runs `f` with exclusive cross-process access: takes the store lock, re-reads the file so
     /// every commit made by another process or instance is seen, applies `f` to the entries and
@@ -408,8 +771,44 @@ mod tests {
         assert!(!s.seen(&[1; 16], 101).unwrap());
         s.commit([3; 16], 300, 101).unwrap();
         let back = MemoryRecordReplayStore::new();
-        back.import(&s.export()).unwrap();
+        back.import_at(&s.export(), 200).unwrap(); // import skips rows expired at its clock
         assert!(back.seen(&[3; 16], 200).unwrap());
         assert!(back.import(&[9]).is_err());
+    }
+
+    #[test]
+    fn import_refuses_more_live_entries_than_capacity() {
+        let now = crate::identity::unix_now().unwrap();
+        let live = now + 86_400;
+        let big = MemoryRecordReplayStore::with_capacity(3);
+        for id in 1u8..=3 {
+            big.commit([id; 16], live, now).unwrap();
+        }
+        let bytes = big.export();
+
+        // Into an empty store: three live rows do not fit in two.
+        let small = MemoryRecordReplayStore::with_capacity(2);
+        assert_eq!(
+            small.import(&bytes).unwrap_err(),
+            Error::Format(OVER_CAPACITY)
+        );
+        assert!(small.is_empty(), "a refused import must add nothing");
+        // The refused store stays usable.
+        small.commit([9; 16], live, now).unwrap();
+
+        // Into a non-empty store: one held plus three new exceeds three.
+        let held = MemoryRecordReplayStore::with_capacity(3);
+        held.commit([7; 16], live, now).unwrap();
+        assert_eq!(held.import(&bytes).unwrap_err(), Error::Format(OVER_CAPACITY));
+        assert_eq!(held.len(), 1);
+
+        // Rows already expired do not count: the same file with past expiries imports.
+        let old = MemoryRecordReplayStore::with_capacity(3);
+        for id in 1u8..=3 {
+            old.commit([id; 16], now - 10, now - 20).unwrap();
+        }
+        let tiny = MemoryRecordReplayStore::with_capacity(1);
+        tiny.import(&old.export()).unwrap();
+        assert!(tiny.is_empty());
     }
 }

@@ -813,6 +813,34 @@ impl Identity {
         signer_id_of(self.sig_alg, &self.sig_vk)
     }
 
+    /// Returns a record replay store key derived from this identity's operational signing
+    /// secret: `dkdf_pair(K0, sig_sk, "ABRI-RECORD-STORE-KEY-v1")` with `K0` the all-zero pair,
+    /// so the derivation is a keyed extraction of a secret the identity already holds.
+    ///
+    /// The key changes when the signing secret changes. A deployment that replaces the signing
+    /// key and must keep its store passes a stored key through
+    /// [`crate::replay::RecordStoreKey::from_bytes`] instead.
+    pub fn record_store_key(&self) -> crate::replay::RecordStoreKey {
+        let pair = abri_core::dkdf_pair(
+            &abri_core::KeyPair::zero(),
+            &self.sig_sk,
+            crate::labels::RECORD_STORE_KEY,
+        );
+        crate::replay::RecordStoreKey::from_pair(pair)
+    }
+
+    /// Returns the 32-byte owner fingerprint that binds a record replay store to this identity:
+    /// the first 32 bytes of `digest2("ABRI-RECORD-STORE-OWNER-v1", [signer key identifier])`.
+    /// It is public and stable across bundle re-exports (it does not depend on validity time).
+    /// It identifies the owner; it does not authenticate the store, which is the job of the
+    /// store's keyed tag.
+    pub fn record_store_owner(&self) -> [u8; 32] {
+        let full = digest2(crate::labels::RECORD_STORE_OWNER, &[&self.signer_id()]);
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&full[..32]);
+        out
+    }
+
     pub(crate) fn strand_key(&self, alg: AlgId) -> Option<(&[u8], &[u8])> {
         self.strands
             .iter()

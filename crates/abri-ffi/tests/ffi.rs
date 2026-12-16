@@ -1929,11 +1929,11 @@ fn file_descriptor_streams_round_trip() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn engine_with_store(path: &std::path::Path) -> *mut abri_engine {
+fn engine_with_store(owner: *const abri_identity, path: &std::path::Path) -> *mut abri_engine {
     let p = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
     let mut e = ptr::null_mut();
     // SAFETY: valid NUL-terminated path and out pointer.
-    let rc = unsafe { abri_engine_new_with_record_store(p.as_ptr(), 0, &mut e) };
+    let rc = unsafe { abri_engine_new_with_record_store(owner, p.as_ptr(), 0, &mut e) };
     assert_eq!(rc, ABRI_OK, "{}", msg());
     e
 }
@@ -1958,13 +1958,13 @@ fn c_api_single_use_needs_a_durable_store_and_opens_once_across_engines() {
     assert!(pt.is_empty());
 
     // 2. The first engine on the store opens it once.
-    let first = engine_with_store(&store);
+    let first = engine_with_store(bank, &store);
     let (rc, pt, _) = open_signed(first, bank, &env, "payment-otp", &[&payer_bundle]);
     assert_eq!(rc, ABRI_OK, "{}", msg());
     assert_eq!(pt, b"492817");
 
     // 3. A second engine on the same file (as a restarted or parallel worker) refuses it.
-    let second = engine_with_store(&store);
+    let second = engine_with_store(bank, &store);
     let (rc, pt, _) = open_signed(second, bank, &env, "payment-otp", &[&payer_bundle]);
     // The library reports a refused replay as a failed open on this path; FIX-M12 adds a
     // distinct opt-in status.

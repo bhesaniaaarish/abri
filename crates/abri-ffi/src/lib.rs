@@ -835,11 +835,14 @@ pub unsafe extern "C" fn abri_engine_new_with_validity(
 }
 
 /// Creates an engine like [`abri_engine_new_with_validity`] whose record replay store is the
-/// file at `path` (a NUL-terminated UTF-8 path; created on the first commit, with a `.lock`
-/// sidecar beside it). Records of single-use intents open at most once across every engine,
-/// process and restart that uses the same file. Only engines made here open single-use intents.
+/// file at `path` (a NUL-terminated UTF-8 path; created when absent, with a `.lock` sidecar
+/// beside it), keyed by `identity` and refused when tampered with, owned by another identity or
+/// rolled back within the process. Records of single-use intents open at most once across every
+/// engine, process and restart that uses the same file. Only engines made here open single-use
+/// intents.
 #[no_mangle]
 pub unsafe extern "C" fn abri_engine_new_with_record_store(
+    identity: *const abri_identity,
     path: *const c_char,
     validity_secs: u64,
     out: *mut *mut abri_engine,
@@ -848,7 +851,14 @@ pub unsafe extern "C" fn abri_engine_new_with_record_store(
         // SAFETY: see abri.h.
         unsafe { reset_handle(out) }?;
         let path = unsafe { text(path, "record store path") }?;
-        let store = abri::FileRecordReplayStore::open(path).map_err(map_error)?;
+        // SAFETY: `identity` is a live handle per abri.h.
+        let identity = unsafe { handle(identity, "identity") }?;
+        let opts = abri::StoreOptions {
+            missing: abri::MissingStore::Create,
+            ..abri::StoreOptions::default()
+        };
+        let store = abri::FileRecordReplayStore::open_for_identity_with(path, &identity.0, opts)
+            .map_err(map_error)?;
         let store: std::sync::Arc<dyn abri::RecordReplayStore> = std::sync::Arc::new(store);
         let engine = if validity_secs == 0 {
             Engine::new()

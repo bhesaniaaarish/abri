@@ -373,6 +373,11 @@ pub const STREAM_HANDSHAKE: &str = "ABRI-STREAM-HANDSHAKE-v1";
 /// `digest2(SIGNER_ID, [signature algorithm tag, verifying key])`.
 pub const SIGNER_ID: &str = "ABRI-SIGNER-ID-v1";
 
+/// Label of the owner fingerprint written into the record replay store header:
+/// the first 32 bytes of `digest2(RECORD_STORE_OWNER, [signer key identifier])`. It binds a
+/// store file to the identity that opens records against it.
+pub const RECORD_STORE_OWNER: &str = "ABRI-RECORD-STORE-OWNER-v1";
+
 /// Label of the key check value of a relationship secret: the first 8 bytes of
 /// `dkdf(secret, b"", SECRET_KCV)`, compared by both custodians before activation. It is a
 /// derivation label, never a commitment label.
@@ -444,6 +449,12 @@ pub const DATA_ASCON: &str = "ABRI-DATA-ASCON-v1";
 
 /// Label of the third cascade layer key (Ascon-AEAD128) of a key wrap.
 pub const WRAP_ASCON: &str = "ABRI-WRAP-ASCON-v1";
+
+/// Label of the tag over a version 2 record replay store file (header, generation and entries).
+pub const RECORD_STORE: &str = "ABRI-RECORD-STORE-v2";
+
+/// Label of the derivation of a record replay store key from an identity's signing secret.
+pub const RECORD_STORE_KEY: &str = "ABRI-RECORD-STORE-KEY-v1";
 
 /// Every registered label, grouped as above.
 pub const ALL: &[&str] = &[
@@ -560,6 +571,10 @@ pub const ALL: &[&str] = &[
     ENV_PLAINTEXT,
     DATA_ASCON,
     WRAP_ASCON,
+    // record replay store
+    RECORD_STORE,
+    RECORD_STORE_KEY,
+    RECORD_STORE_OWNER,
 ];
 
 /// Labels used with [`crate::dual::dcommit`]. A commitment label never serves as a derivation
@@ -623,7 +638,7 @@ mod tests {
             assert!(is_well_formed(label), "{label} is malformed");
             assert!(seen.insert(*label), "{label} is registered twice");
         }
-        assert_eq!(ALL.len(), 105);
+        assert_eq!(ALL.len(), 108);
     }
 
     #[test]

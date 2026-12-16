@@ -105,8 +105,8 @@ pub use preset::{
     DEFAULT_POLICY_VALIDITY_SECS, LOCAL_POLICY_VALIDITY_SECS,
 };
 pub use replay::{
-    FileRecordReplayStore, MemoryRecordReplayStore, RecordReplayStore,
-    DEFAULT_RECORD_STORE_CAPACITY,
+    FileRecordReplayStore, GenerationCheckpoint, MemoryRecordReplayStore, MissingStore,
+    RecordReplayStore, RecordStoreKey, StoreOptions, DEFAULT_RECORD_STORE_CAPACITY,
 };
 pub use secret::{
     PadSecret, SecretComponent, SecretStrand, CHECK_VALUE_LEN, COMPONENT_LEN, RELATIONSHIP_LEN,
