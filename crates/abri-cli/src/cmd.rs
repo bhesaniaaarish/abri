@@ -418,8 +418,15 @@ pub fn keygen(mut p: Parsed) -> CliResult {
     let bundle = Engine::new()
         .export_public_until(&id, now()? + days * DAY)
         .map_err(|e| from_seal("exporting the public bundle", e))?;
-    store_identity(&id, &id_path, pf.as_deref(), true)?;
-    write_file(&pub_path, &bundle.to_bytes(), false, true)?;
+    store_identity(&id, &id_path, pf.as_deref(), force)?;
+    if let Err(e) = write_file(&pub_path, &bundle.to_bytes(), false, force) {
+        // Without --force the identity file was created by this call (publication refuses an
+        // existing name), so removing it leaves the directory as it was.
+        if !force {
+            let _ = std::fs::remove_file(&id_path);
+        }
+        return Err(e);
+    }
     let names: Vec<&str> = profiles.iter().map(|p| p.name()).collect();
     outln!("wrote {id_path} (secret, mode 0600)");
     outln!("wrote {pub_path} (public bundle, valid {days} days)");

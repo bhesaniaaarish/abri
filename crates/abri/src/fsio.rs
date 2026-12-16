@@ -51,18 +51,70 @@ impl TempRegistration {
         &self.path
     }
 
-    /// Renames the registered file to `target` while no termination handler can run its
-    /// removal in between, and forgets the name.
+    /// Renames the registered file to `target` and forgets the name.
+    ///
+    /// The registry lock is not held across the rename, so a rename that blocks (for example
+    /// on a stalled mount) does not stall the termination handler or other threads. A handler
+    /// that runs concurrently either removes the temporary file before the rename (the rename
+    /// then fails with `NotFound` and `target` is untouched) or finds the file already renamed
+    /// (its removal of the temporary name fails and nothing is removed). It never touches
+    /// `target`.
     ///
     /// # Errors
     ///
     /// The error of the rename; the name stays registered.
     pub fn rename_to(mut self, target: &Path) -> std::io::Result<()> {
-        let mut list = live();
         std::fs::rename(&self.path, target)?;
-        list.retain(|(id, _)| *id != self.id);
+        live().retain(|(id, _)| *id != self.id);
         self.active = false;
         Ok(())
+    }
+
+    /// Publishes the registered file under `target` only if `target` does not exist, and
+    /// forgets the name. The file is hard-linked to `target` (which never replaces an existing
+    /// file) and the temporary name is removed; on a file system without hard links the name
+    /// is claimed with an exclusive create and the file renamed over the claim. Every step runs
+    /// while no termination handler can run its removal in between.
+    ///
+    /// # Errors
+    ///
+    /// [`std::io::ErrorKind::AlreadyExists`] when `target` exists, or the error of the link,
+    /// the claim or the rename; the name stays registered and the temporary file is kept, and
+    /// no file is left at `target` by this call.
+    pub fn publish_new(mut self, target: &Path) -> std::io::Result<()> {
+        let mut list = live();
+        let published = match std::fs::hard_link(&self.path, target) {
+            Ok(()) => {
+                // The data is now reachable under `target`; a failure to drop the temporary
+                // name only leaves a hidden sibling, never a wrong output.
+                let _ = std::fs::remove_file(&self.path);
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+            Err(_) => match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)
+            {
+                Ok(claim) => {
+                    drop(claim);
+                    match std::fs::rename(&self.path, target) {
+                        Ok(()) => Ok(()),
+                        Err(e) => {
+                            // The claim is ours and empty: remove it so no residue remains.
+                            let _ = std::fs::remove_file(target);
+                            Err(e)
+                        }
+                    }
+                }
+                Err(e) => Err(e),
+            },
+        };
+        if published.is_ok() {
+            list.retain(|(id, _)| *id != self.id);
+            self.active = false;
+        }
+        published
     }
 
     /// Removes the file and forgets the name.
@@ -86,18 +138,21 @@ pub fn remove_temporary_files() -> usize {
 }
 
 fn remove_registered(under: Option<&Path>) -> usize {
-    let mut list = live();
-    let mut n = 0;
-    list.retain(|(_, p)| {
-        if under.is_some_and(|d| !p.starts_with(d)) {
-            return true;
-        }
-        if std::fs::remove_file(p).is_ok() {
-            n += 1;
-        }
-        false
-    });
-    n
+    // Take the matching names under the lock, then unlink them with the lock released, so a
+    // removal that blocks on a stalled mount does not hold up registrations, renames or drops
+    // in other threads.
+    let taken: Vec<(u64, PathBuf)> = {
+        let mut list = live();
+        let (take, keep): (Vec<(u64, PathBuf)>, Vec<(u64, PathBuf)>) = std::mem::take(&mut *list)
+            .into_iter()
+            .partition(|(_, p)| !under.is_some_and(|d| !p.starts_with(d)));
+        *list = keep;
+        take
+    };
+    taken
+        .iter()
+        .filter(|(_, p)| std::fs::remove_file(p).is_ok())
+        .count()
 }
 
 /// Returns a fresh temporary name beside `target`: `.<file name>.abri-<tag>-<pid>-<n>-<random>`,
@@ -248,6 +303,30 @@ mod tests {
         assert!(!a.path().exists());
         assert_eq!(std::fs::read(dir.join("b")).unwrap(), b"y");
         drop(a);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A rename does not wait for the registry lock (a termination handler holding it, or
+    /// blocked while holding it, must not stall renames).
+    #[test]
+    fn rename_does_not_wait_for_the_registry_lock() {
+        let dir = std::env::temp_dir().join(format!("abri-fsio-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("t");
+        let r = TempRegistration::new(temporary_sibling(&target, "t"));
+        std::fs::write(r.path(), b"z").unwrap();
+        let guard = live();
+        let t2 = target.clone();
+        let h = std::thread::spawn(move || r.rename_to(&t2).unwrap());
+        let start = std::time::Instant::now();
+        while !target.exists() && start.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let renamed = target.exists();
+        drop(guard);
+        h.join().unwrap();
+        assert!(renamed, "rename waited for the registry lock");
+        assert_eq!(std::fs::read(&target).unwrap(), b"z");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

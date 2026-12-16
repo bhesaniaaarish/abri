@@ -129,11 +129,39 @@ fn create_temporary(
     Ok((reg, f))
 }
 
+/// Moves the finished temporary file of `reg` to `target`. With `overwrite` an existing file
+/// is replaced atomically; without it the publish fails, atomically and with nothing left
+/// behind, when `target` exists, however late it appeared. The temporary file is removed on
+/// every failure.
+fn publish(
+    reg: abri::fsio::TempRegistration,
+    target: &Path,
+    path: &str,
+    overwrite: bool,
+) -> CliResult {
+    let tmp = reg.path().to_path_buf();
+    let published = if overwrite {
+        reg.rename_to(target)
+    } else {
+        reg.publish_new(target)
+    };
+    if let Err(e) = published {
+        let _ = fs::remove_file(&tmp);
+        if !overwrite && e.kind() == std::io::ErrorKind::AlreadyExists {
+            return Err(usage(format!("{path} exists; use --force to overwrite it")));
+        }
+        return Err(io_err(path, &e));
+    }
+    Ok(())
+}
+
 /// Writes a file through a uniquely named temporary sibling and a rename. With `private` the
 /// file has mode 0600 on Unix from its creation. Without `overwrite` an existing file is an
-/// error. The temporary file is removed on every failure and on SIGINT or SIGTERM.
+/// error, checked atomically at publication. The temporary file is removed on every failure
+/// and on SIGINT or SIGTERM.
 pub fn write_file(path: &str, bytes: &[u8], private: bool, overwrite: bool) -> CliResult {
     let target = Path::new(path);
+    // Fast, non-authoritative check: saves the work when the file is already there.
     if !overwrite && target.exists() {
         return Err(usage(format!("{path} exists; use --force to overwrite it")));
     }
@@ -144,12 +172,7 @@ pub fn write_file(path: &str, bytes: &[u8], private: bool, overwrite: bool) -> C
         reg.remove();
         return Err(io_err(path, &e));
     }
-    let tmp = reg.path().to_path_buf();
-    if let Err(e) = reg.rename_to(target) {
-        let _ = fs::remove_file(&tmp);
-        return Err(io_err(path, &e));
-    }
-    Ok(())
+    publish(reg, target, path, overwrite)
 }
 
 /// Lower-case hexadecimal.
@@ -231,12 +254,14 @@ pub struct Staged {
     file: Option<std::io::BufWriter<fs::File>>,
     reg: Option<abri::fsio::TempRegistration>,
     target: String,
+    overwrite: bool,
 }
 
 impl Staged {
     /// Creates the temporary file next to `path` (mode 0600 on Unix when `private`). Without
-    /// `overwrite` an existing `path` is an error.
+    /// `overwrite` an existing `path` is an error, here and again atomically at [`Self::commit`].
     pub fn create(path: &str, private: bool, overwrite: bool) -> CliResult<Self> {
+        // Fast, non-authoritative check; `commit` makes the binding one.
         if !overwrite && Path::new(path).exists() {
             return Err(usage(format!("{path} exists; use --force to overwrite it")));
         }
@@ -245,11 +270,12 @@ impl Staged {
             file: Some(std::io::BufWriter::with_capacity(1 << 20, f)),
             reg: Some(reg),
             target: path.to_string(),
+            overwrite,
         })
     }
 
-    /// Flushes, syncs and renames the file to its final name; on failure the temporary file is
-    /// removed.
+    /// Flushes, syncs and publishes the file under its final name (without `overwrite`, only
+    /// if that name still does not exist); on failure the temporary file is removed.
     pub fn commit(mut self) -> CliResult {
         let f = self.file.take().expect("not committed twice");
         let reg = self.reg.take().expect("not committed twice");
@@ -261,12 +287,7 @@ impl Staged {
             reg.remove();
             return Err(io_err(&self.target, &e));
         }
-        let tmp = reg.path().to_path_buf();
-        if let Err(e) = reg.rename_to(Path::new(&self.target)) {
-            let _ = fs::remove_file(&tmp);
-            return Err(io_err(&self.target, &e));
-        }
-        Ok(())
+        publish(reg, Path::new(&self.target), &self.target, self.overwrite)
     }
 }
 
@@ -427,5 +448,35 @@ mod tests {
         assert_eq!(thousands(1), "1");
         assert_eq!(thousands(1281), "1,281");
         assert_eq!(thousands(1_000_000), "1,000,000");
+    }
+
+    /// A file that appears at the target after the existence check, while output is being
+    /// staged, is neither replaced nor followed by an empty file; the temporary is removed.
+    #[test]
+    fn staged_commit_without_force_never_replaces_a_late_file() {
+        use std::io::Write as _;
+        let dir = std::env::temp_dir().join(format!("abri-cli-l5-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("out.abri");
+        let path = target.to_str().unwrap().to_string();
+
+        let mut staged = Staged::create(&path, false, false).unwrap();
+        staged.write_all(b"ours").unwrap();
+        // Another process creates the target after the check in `create`.
+        std::fs::write(&target, b"theirs").unwrap();
+        let err = staged.commit().unwrap_err();
+        assert!(matches!(err, crate::error::CliError::Usage(_)));
+        assert_eq!(std::fs::read(&target).unwrap(), b"theirs");
+        // Only the late file remains: no temporary sibling, no placeholder.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+
+        // With overwrite the late file is replaced, as before.
+        let mut staged = Staged::create(&path, false, true).unwrap();
+        staged.write_all(b"ours").unwrap();
+        staged.commit().unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"ours");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

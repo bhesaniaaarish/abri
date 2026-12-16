@@ -65,8 +65,11 @@ jobs:
     name: Miri (abri-core and abri-ffi tests)
     runs-on: ubuntu-latest
     # Miri interprets every instruction; the post-quantum tests are slow under it.
+    # Blocking: a Miri failure fails the assurance workflow. It runs on push to main, the
+    # weekly schedule and manual dispatch, not on every pull request, because the job can use
+    # the full hosted-runner limit of 360 minutes.
+    if: github.event_name != 'pull_request'
     timeout-minutes: 360
-    continue-on-error: true
     env:
       MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-strict-provenance
       PROPTEST_CASES: "4"

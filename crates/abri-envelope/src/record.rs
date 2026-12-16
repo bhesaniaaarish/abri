@@ -1715,6 +1715,10 @@ fn build_wraps(
 }
 
 fn assemble(header_bytes: &[u8], wraps: &[Vec<u8>], body: &[u8]) -> Vec<u8> {
+    // Every caller builds `wraps` through `plan_recipients`, which rejects more than
+    // `MAX_WRAPS` recipients, so the count always fits in a `u32`. The assertion makes a
+    // future removal of that bound loud in debug builds instead of emitting a wrong count.
+    debug_assert!(wraps.len() <= MAX_WRAPS);
     let len = 4
         + header_bytes.len()
         + 4
@@ -1722,7 +1726,8 @@ fn assemble(header_bytes: &[u8], wraps: &[Vec<u8>], body: &[u8]) -> Vec<u8> {
         + 4
         + body.len();
     let mut wire = Encoder::with_capacity(len);
-    wire.put_bytes(header_bytes).put_u32(wraps.len() as u32);
+    wire.put_bytes(header_bytes)
+        .put_u32(u32::try_from(wraps.len()).unwrap_or(u32::MAX));
     for w in wraps {
         wire.put_bytes(w);
     }

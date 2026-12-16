@@ -1421,7 +1421,7 @@ fn opening_failures_are_indistinguishable() {
 /// migrate_rewrap does.
 #[test]
 fn hop_rewrap_refuses_compromised_strands_but_migration_opens_them() {
-    let (engine, log) = logged(Engine::with_preset(Preset::Payments));
+    let (engine, _log) = logged(Engine::with_preset(Preset::Payments));
     let mut switch = Identity::generate(b"switch").unwrap();
     let to_switch = link(&mut switch);
     let mut bank = Identity::generate(b"bank").unwrap();
