@@ -80,7 +80,7 @@ Every entry point checks null pointers and lengths and runs inside `catch_unwind
 | Function | Purpose |
 |---|---|
 | `abri_version` | static version string |
-| `abri_abi_version` | ABI version (`ABRI_ABI_VERSION`, 1) and, into a 64-byte buffer, the digest of the whole C ABI surface: struct layouts, `ABRI_*` constants, callback types and function signatures (`digest2("ABRI-FFI-ABI-v2", [surface])`), published in abri.h as `ABRI_ABI_HASH`. `scripts/abi_hash.py --check` and `tests/abi.rs` fail when the surface changes without the digest being regenerated, and `scripts/abi_hash.py --check-header` fails when abri.h differs from lib.rs, so a caller can refuse a library built from another surface. |
+| `abri_abi_version` | ABI version (`ABRI_ABI_VERSION`, 1) and, into a 64-byte buffer, the digest of the whole C ABI surface: struct layouts, `ABRI_*` constants, callback types and function signatures (`digest2("ABRI-FFI-ABI-v2", [surface])`), published in abri.h as `ABRI_ABI_HASH`. A non-NULL buffer shorter than 64 bytes is not written and the call returns 0, which is never a valid version; a NULL buffer returns the version only. `scripts/abi_hash.py --check` and `tests/abi.rs` fail when the surface changes without the digest being regenerated, and `scripts/abi_hash.py --check-header` fails when abri.h differs from lib.rs, so a caller can refuse a library built from another surface. |
 | `abri_last_error_message` | thread-local message of the last failure |
 | `abri_identity_generate(profile, id, id_len, &handle)` | new identity for `ABRI_PROFILE_COMPACT`, `_DEFAULT` or `_MAXIMUM` with identifier `id` |
 | `abri_identity_to_bytes`, `abri_identity_from_bytes` | save and restore the secret bytes (store them encrypted) |

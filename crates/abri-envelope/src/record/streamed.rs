@@ -796,6 +796,13 @@ impl VerifiedStream {
 }
 
 impl ParsedRecord<'_> {
+    /// Test hook: overrides the parsed layer count without touching `header_bytes`, to model a
+    /// head that reaches the streamed open without passing parse_stream_head.
+    #[cfg(test)]
+    pub(crate) fn set_layers_for_test(&mut self, layers: u8) {
+        self.header.layers = layers;
+    }
+
     /// The steps shared by both opens before the first frame: unwrap the data key and check the
     /// key commitment, then check the head signature (before any chunk is decrypted).
     fn stream_prelude(
@@ -809,6 +816,12 @@ impl ParsedRecord<'_> {
     ) -> Result<(FrameKeys, Unwrapped, usize)> {
         if !self.stream {
             return Err(Error::Format("not a streamed record"));
+        }
+        // Streamed frames are sealed and opened with the two-layer cascade only (CHUNK_OVERHEAD
+        // below is the two-tag overhead). parse_stream_head refuses other counts, but a caller
+        // that parsed with parse_head reaches this point too, so check again before any KEM work.
+        if self.header.layers != LAYERS_TWO {
+            return Err(Error::Format("stream cascade layers"));
         }
         let unwrapped = self.unwrap_parts(me, now, policy, false)?;
         let my_index = self
@@ -824,7 +837,7 @@ impl ParsedRecord<'_> {
             )?;
         }
         let fk = FrameKeys {
-            keys: data_keys(&unwrapped.data, self.header_bytes, LAYERS_TWO),
+            keys: data_keys(&unwrapped.data, self.header_bytes, self.header.layers),
             aad: chunk_aad(self.header_bytes, aad),
             full: self.header.chunk_size as usize + CHUNK_OVERHEAD,
             max_plaintext,

@@ -163,14 +163,19 @@ fn the_abi_digest_matches_the_exported_signatures() {
         header.contains(&format!("#define ABRI_ABI_HASH \"{hex}\"")),
         "abri.h ABRI_ABI_HASH is stale: run python3 scripts/abi_hash.py --print"
     );
-    // A short buffer is left untouched and a null pointer is accepted.
+    // A short buffer is left untouched and reported with 0 (never a valid version); a null
+    // pointer is accepted and returns the version only.
     let mut short = [0u8; 63];
     // SAFETY: `short` holds 63 writable bytes.
     assert_eq!(
         unsafe { abri_abi_version(short.as_mut_ptr(), short.len()) },
-        1
+        0
     );
     assert_eq!(short, [0u8; 63]);
+    let mut empty = [0u8; 1];
+    // SAFETY: a zero length is never written through.
+    assert_eq!(unsafe { abri_abi_version(empty.as_mut_ptr(), 0) }, 0);
+    assert_eq!(empty, [0u8; 1]);
     // SAFETY: a null pointer is never written.
     assert_eq!(unsafe { abri_abi_version(core::ptr::null_mut(), 64) }, 1);
 }

@@ -7,13 +7,13 @@
 //!
 //! ```text
 //! record = bytes(header) || u32 wrap_count || bytes(wrap)* || bytes(body)
-//! header = u8 version (3) || u64 sealed_at || bytes(record_id:16) || u32 chunk_size
+//! header = u8 version (6) || u64 sealed_at || bytes(record_id:16) || u32 chunk_size
 //!          || u8 flags || bytes(sender_key_id: empty or 64) || bytes(intent: 0..255)
 //!          || u8 profile || bytes(dcommit:64)
 //! wrap   = bytes(prefix) || bytes(ct)* || bytes(wrapped_key:96)
-//! prefix = bytes(recipient_id) || bool first_contact || bytes(locator: empty or 40)
-//!          || u16 n || u16 alg_code * n
-//! locator = nonce (16) || hint (4) || tag (12) || sealed_epoch (8)
+//! prefix = bytes(recipient_id) || bool first_contact || bytes(locator: empty or 44)
+//!          || u8 pad_kind || u64 pad_epoch || u16 n || u16 alg_code * n
+//! locator = nonce (16) || hint (4) || tag (16) || sealed_epoch (8)
 //! ```
 //!
 //! The locator replaces a cleartext relationship identifier and epoch, so that wraps of one
@@ -23,8 +23,8 @@
 //!
 //! ```text
 //! L = dkdf(R, bytes(recipient_id) || nonce, ENV_WRAP_TAG)
-//! tag = L[0..12]      sealed_epoch = be64(epoch) XOR L[16..24]
-//! (k, h) = dkdf_pair(R, bytes(recipient_id), ENV_WRAP_HINT)
+//! tag = L[0..16]      sealed_epoch = be64(epoch) XOR L[16..24]
+//! (k, h) = dkdf_pair(R, bytes(recipient_id) || be64(epoch >> 4), ENV_WRAP_HINT)
 //! hint = (AES-256(k, nonce) XOR SHA-256(h || nonce)[0..16])[0..4]
 //! ```
 //!
@@ -123,6 +123,21 @@ pub const LOCATOR_HINT_LEN: usize = 4;
 pub const LOCATOR_TAG_LEN: usize = 16;
 /// Length of a wrap locator: nonce, hint, tag and sealed epoch.
 pub const LOCATOR_LEN: usize = LOCATOR_NONCE_LEN + LOCATOR_HINT_LEN + LOCATOR_TAG_LEN + 8;
+// The module header documents these values as the interop spec; changing any of them must
+// update the layout block at the top of this file (and the `header_layout_matches_constants`
+// test in `tests.rs`).
+const _: () = assert!(
+    LOCATOR_LEN == 44,
+    "update the locator layout in the record module header"
+);
+const _: () = assert!(
+    LOCATOR_TAG_LEN == 16,
+    "update the locator tag width in the record module header"
+);
+const _: () = assert!(
+    RECORD_VERSION == 6,
+    "update the header version in the record module header"
+);
 /// Offset of the epoch mask in the locator stream `L`.
 const EPOCH_MASK_AT: usize = 16;
 /// Header flag: a content signature by the sender key identifier accompanies the record.

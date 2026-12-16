@@ -212,7 +212,9 @@ const char *abri_version(void);
  * callback types and every exported signature (digest2("ABRI-FFI-ABI-v2", [surface]); printed by
  * scripts/abi_hash.py --print). ABRI_ABI_HASH is that digest in hex for the surface this header
  * declares; a caller should compare it with the bytes written here and refuse a library built
- * from another surface. scripts/abi_hash.py --check-header checks this header against lib.rs. */
+ * from another surface. scripts/abi_hash.py --check-header checks this header against lib.rs.
+ * When hash_out is not NULL and hash_len < 64, writes nothing and returns 0 (never a valid
+ * version): treat 0 as "digest not written". With hash_out NULL only the version is returned. */
 #define ABRI_ABI_VERSION 1
 #define ABRI_ABI_HASH "7606dc3197bddcbc30639bce422f81d32bcf1e0b5deba2cf0ceba037e87060817b4035f9230671c61e2f4278e3d6b0530f2b0bee9a08739b79c0893a623ce72b"
 uint32_t abri_abi_version(uint8_t *hash_out, size_t hash_len);

@@ -2644,6 +2644,49 @@ mod streamed {
         big.extend_from_slice(&((MAX_SIGNATURE_LEN + 1) as u32).to_be_bytes());
         assert!(read_head(&mut Cursor::new(&big)).is_err());
     }
+
+    /// A head that reaches open_stream through parse_head with a layer count other than two
+    /// is refused before any key is unwrapped, with the same error as parse_stream_head.
+    #[test]
+    fn stream_prelude_refuses_a_non_two_layer_head() {
+        let p = Party::small(&COMPACT);
+        let pt = data(100);
+        let (rec, _) = seal_to_vec(&pt, 64, &[(b"alice", &p)]);
+        let mut input = Cursor::new(&rec);
+        let head = read_head(&mut input).unwrap();
+        let mut parsed = parse_stream_head(&head).unwrap();
+        parsed.set_layers_for_test(LAYERS_THREE);
+        assert_eq!(parsed.layers(), LAYERS_THREE);
+        let d = p.dec();
+        let me = OpenRecipient {
+            id: b"alice",
+            secret: None,
+            strands: &d,
+        };
+        let mut sink = VecSink::default();
+        let r = parsed.open_stream(
+            &mut input,
+            &mut sink,
+            b"ctx",
+            &me,
+            0,
+            &AllowAll,
+            u64::MAX,
+            &mut |_, _, _| Ok(()),
+        );
+        assert_eq!(r.unwrap_err(), Error::Format("stream cascade layers"));
+        assert!(sink.aborted && !sink.committed && sink.visible.is_empty());
+        let v = parsed.verify_stream(
+            &mut Cursor::new(&rec[head.len()..]),
+            b"ctx",
+            &me,
+            0,
+            &AllowAll,
+            u64::MAX,
+            &mut |_, _, _| Ok(()),
+        );
+        assert_eq!(v.unwrap_err(), Error::Format("stream cascade layers"));
+    }
 }
 
 /// A co-recipient that holds the data key substitutes the body of a streamed record whose other
@@ -3519,4 +3562,42 @@ mod parallel_strands {
         assert!(weave_encaps(&secret, &[0u8; 64], &enc).is_err());
         assert!(weave_encaps_sequential(&secret, &[0u8; 64], &enc).is_err());
     }
+}
+
+/// FIX-L12 (L-15): the record module header is the interop spec; its layout block must state
+/// the sizes and fields the code actually emits and parses.
+#[test]
+fn header_layout_matches_constants() {
+    let src = include_str!("record.rs");
+    let header: String = src
+        .lines()
+        .take_while(|l| l.starts_with("//") || l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let need = [
+        format!("u8 version ({RECORD_VERSION})"),
+        format!("bytes(locator: empty or {LOCATOR_LEN})"),
+        format!("tag ({LOCATOR_TAG_LEN})"),
+        format!("tag = L[0..{LOCATOR_TAG_LEN}]"),
+        "u8 pad_kind || u64 pad_epoch".to_string(),
+        "bytes(recipient_id) || be64(epoch >> 4), ENV_WRAP_HINT".to_string(),
+    ];
+    for n in &need {
+        assert!(
+            header.contains(n.as_str()),
+            "record.rs module header lacks `{n}`"
+        );
+    }
+    assert!(
+        !header.contains("empty or 40"),
+        "stale 40-byte locator in the header"
+    );
+    assert!(
+        !header.contains("tag (12)"),
+        "stale 12-byte tag in the header"
+    );
+    assert_eq!(
+        HINT_PERIOD_SHIFT, 4,
+        "update `epoch >> 4` in the record module header"
+    );
 }
