@@ -45,6 +45,30 @@ const STORE_VERSION_AUTH: u8 = 2;
 const AUTH_HEADER_LEN: usize = 1 + 32 + 8 + 4;
 const AUTH_TAG_LEN: usize = 32;
 
+/// One journal entry: `record_id:16 || expires_at:u64 || chained tag:32`.
+const JOURNAL_ENTRY_LEN: usize = 16 + 8 + 32;
+
+/// Entries after which a writer considers compaction.
+const COMPACT_EVERY: u64 = 4096;
+
+/// Where this instance has read the keyed file up to. Guarded by its own mutex; taken after
+/// the store file lock and before the memory mutex.
+#[derive(Debug, Default, Clone, Copy)]
+struct JournalCursor {
+    /// Bytes of the file verified so far (snapshot plus whole verified entries); 0 = not read.
+    verified_len: u64,
+    /// Tag of the snapshot this cursor belongs to; a different snapshot means a compaction.
+    snapshot_tag: [u8; 32],
+    /// Generation of that snapshot.
+    snapshot_gen: u64,
+    /// Rows in the snapshot.
+    snapshot_rows: u64,
+    /// Verified journal entries after the snapshot.
+    entries: u64,
+    /// Chain value the next entry extends.
+    chain: [u8; 32],
+}
+
 /// Owner fingerprint of a store opened without an identity (part 2 uses the same constant).
 const UNBOUND_OWNER: [u8; 32] = [0u8; 32];
 
@@ -81,6 +105,16 @@ impl RecordStoreKey {
         let mut out = [0u8; AUTH_TAG_LEN];
         out.copy_from_slice(&t[..]);
         out
+    }
+
+    /// Chained tag of journal entry `index` (1-based) extending `chain`.
+    fn journal_tag(&self, chain: &[u8; 32], index: u64, id: &[u8; 16], exp: u64) -> [u8; 32] {
+        let mut m = [0u8; 32 + 8 + 16 + 8];
+        m[..32].copy_from_slice(chain);
+        m[32..40].copy_from_slice(&index.to_be_bytes());
+        m[40..56].copy_from_slice(id);
+        m[56..].copy_from_slice(&exp.to_be_bytes());
+        self.tag(&m, abri_core::labels::RECORD_JOURNAL)
     }
 }
 
@@ -178,7 +212,23 @@ pub trait RecordReplayStore: Send + Sync {
 pub struct MemoryRecordReplayStore {
     entries: Mutex<BTreeMap<[u8; 16], u64>>,
     capacity: usize,
+    /// Sweep bookkeeping, only touched while `entries` is locked (see `commit_locked`).
+    sweep: Mutex<SweepState>,
 }
+
+/// When the next walk of the map can find an expired identifier.
+#[derive(Debug)]
+struct SweepState {
+    /// Lower bound on the earliest expiry in the map (`u64::MAX` when the map is empty).
+    min_exp: u64,
+    /// Commits since the last walk.
+    since: u32,
+    /// Number of walks so far (observability and the regression test).
+    walks: u64,
+}
+
+/// Commits between two sweeps while nothing forces one.
+const SWEEP_EVERY: u32 = 1024;
 
 impl Default for MemoryRecordReplayStore {
     fn default() -> Self {
@@ -197,6 +247,7 @@ impl MemoryRecordReplayStore {
         Self {
             entries: Mutex::new(BTreeMap::new()),
             capacity: capacity.max(1),
+            sweep: Mutex::new(SweepState { min_exp: u64::MAX, since: 0, walks: 0 }),
         }
     }
 
@@ -295,11 +346,15 @@ impl MemoryRecordReplayStore {
             }
             let e = entries.entry(id).or_insert(exp);
             *e = (*e).max(exp);
+            self.note_expiry(exp);
         }
         Ok(())
     }
 
-    /// The commit under the lock, shared with [`FileRecordReplayStore`].
+    /// Checks and inserts under the caller's lock. The map is walked only when its earliest
+    /// expiry has passed **and** either 1024 commits have gone by or the store is full, so a
+    /// store of live identifiers is never walked and an expiring store is walked at most once
+    /// per 1024 commits while it has room. The duplicate and capacity checks are unchanged.
     fn commit_locked(
         &self,
         entries: &mut BTreeMap<[u8; 16], u64>,
@@ -307,15 +362,46 @@ impl MemoryRecordReplayStore {
         expires_at: u64,
         now: u64,
     ) -> Result<()> {
-        entries.retain(|_, exp| *exp >= now);
-        if entries.contains_key(&record_id) {
+        let mut sw = self.sweep.lock().unwrap_or_else(|e| e.into_inner());
+        sw.since = sw.since.saturating_add(1);
+        if sw.min_exp < now && (sw.since >= SWEEP_EVERY || entries.len() >= self.capacity) {
+            entries.retain(|_, exp| *exp >= now);
+            sw.min_exp = entries.values().copied().min().unwrap_or(u64::MAX);
+            sw.since = 0;
+            sw.walks = sw.walks.saturating_add(1);
+        }
+        // An expired duplicate is not a replay: its record can no longer open.
+        if entries.get(&record_id).is_some_and(|exp| *exp >= now) {
             return Err(Error::Replayed);
         }
-        if entries.len() >= self.capacity {
+        if entries.len() >= self.capacity && !entries.contains_key(&record_id) {
             return Err(Error::ReplayStore("record replay store full"));
         }
         entries.insert(record_id, expires_at);
+        sw.min_exp = sw.min_exp.min(expires_at);
         Ok(())
+    }
+
+    /// Records that identifiers with `expires_at` were merged from outside `commit_locked`
+    /// (imports and journal replay), so the sweep bound stays a lower bound.
+    fn note_expiry(&self, expires_at: u64) {
+        let mut sw = self.sweep.lock().unwrap_or_else(|e| e.into_inner());
+        sw.min_exp = sw.min_exp.min(expires_at);
+    }
+
+    /// Number of full walks of the map so far.
+    #[cfg(test)]
+    pub(crate) fn sweep_walks(&self) -> u64 {
+        self.sweep.lock().unwrap_or_else(|e| e.into_inner()).walks
+    }
+
+    /// Walks the map now, dropping expired identifiers (compaction only).
+    fn sweep_now(&self, entries: &mut BTreeMap<[u8; 16], u64>, now: u64) {
+        entries.retain(|_, exp| *exp >= now);
+        let mut sw = self.sweep.lock().unwrap_or_else(|e| e.into_inner());
+        sw.min_exp = entries.values().copied().min().unwrap_or(u64::MAX);
+        sw.since = 0;
+        sw.walks = sw.walks.saturating_add(1);
     }
 }
 
@@ -367,6 +453,8 @@ pub struct FileRecordReplayStore {
     owner: [u8; 32],
     /// `Some` for a keyed (version 2) store, `None` for the legacy version 1 store.
     auth: Option<StoreAuth>,
+    /// Incremental read position of a keyed store.
+    journal: Mutex<JournalCursor>,
 }
 
 /// An exclusive cross-process lock on a store's sidecar file. Dropping the guard unlocks it,
@@ -507,6 +595,7 @@ impl FileRecordReplayStore {
             memory: MemoryRecordReplayStore::with_capacity(capacity),
             owner,
             auth,
+            journal: Mutex::new(JournalCursor::default()),
         };
         if store.auth.is_some() && missing == MissingStore::Create {
             store.create_if_absent()?;
@@ -594,43 +683,213 @@ impl FileRecordReplayStore {
         Ok(out)
     }
 
-    /// Re-reads the store file and merges it into memory (identifiers are only added, keeping
-    /// the later expiry, capacity enforced by part 2's `merge_bounded`).
+    /// Re-reads the store and merges new identifiers into memory.
     ///
-    /// Keyed store: a missing file, a bad tag, a foreign owner or a generation below the
-    /// highest seen by this instance or recorded by the checkpoint is refused.
-    /// Legacy store: a missing file is empty; a version 2 file is refused.
+    /// Legacy store: as c-h3a (whole file, version 1, missing file empty).
+    /// Keyed store: when the snapshot is the one already read, only the bytes appended since
+    /// are read and verified; otherwise the whole file is read again. The FIX-H3 checks (tag,
+    /// owner, generation not below the instance floor or the checkpoint) apply to the
+    /// effective generation `snapshot generation + entries`.
     fn reload(&self) -> Result<()> {
-        let bytes = match std::fs::read(&self.path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return match self.auth {
-                    Some(_) => Err(Error::ReplayStore("record store file missing")),
-                    None => Ok(()),
-                };
-            }
-            Err(e) => return Err(Error::Io(e.kind().to_string())),
-        };
-        let now = crate::identity::unix_now()?;
         let Some(auth) = self.auth.as_ref() else {
+            let bytes = match std::fs::read(&self.path) {
+                Ok(b) => b,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(Error::Io(e.kind().to_string())),
+            };
             if bytes.first() == Some(&STORE_VERSION_AUTH) {
                 return Err(Error::ReplayStore("record store is keyed; open it with its key"));
             }
-            return self.memory.import_at(&bytes, now);
+            return self.memory.import_at(&bytes, crate::identity::unix_now()?);
         };
-        let decoded = self.decode_store(&bytes)?;
+        let mut cur = self.journal.lock().unwrap_or_else(|e| e.into_inner());
+        self.reload_keyed(auth, &mut cur)
+    }
+
+    fn reload_keyed(&self, auth: &StoreAuth, cur: &mut JournalCursor) -> Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+        let io = |e: std::io::Error| Error::Io(e.kind().to_string());
+        let mut f = match std::fs::File::open(&self.path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Error::ReplayStore("record store file missing"));
+            }
+            Err(e) => return Err(io(e)),
+        };
+        let len = f.metadata().map_err(io)?.len();
+        let now = crate::identity::unix_now()?;
+
+        // Fast path: same snapshot, read only the tail.
+        if cur.verified_len != 0 && len >= cur.verified_len {
+            let snap_len = AUTH_HEADER_LEN as u64 + cur.snapshot_rows * 24 + AUTH_TAG_LEN as u64;
+            let mut tag = [0u8; 32];
+            f.seek(SeekFrom::Start(snap_len - AUTH_TAG_LEN as u64)).map_err(io)?;
+            f.read_exact(&mut tag).map_err(io)?;
+            if tag == cur.snapshot_tag {
+                f.seek(SeekFrom::Start(cur.verified_len)).map_err(io)?;
+                let mut tail = Vec::new();
+                f.read_to_end(&mut tail).map_err(io)?;
+                return self.apply_entries(auth, cur, &tail, now);
+            }
+        }
+
+        // Full read: new snapshot (compaction by another writer), first read, or shrink.
+        let mut bytes = Vec::new();
+        f.seek(SeekFrom::Start(0)).map_err(io)?;
+        f.read_to_end(&mut bytes).map_err(io)?;
+        if bytes.len() < AUTH_HEADER_LEN {
+            return Err(Error::ReplayStore("record store tag mismatch"));
+        }
+        let n = u32::from_be_bytes(bytes[41..45].try_into().expect("4 bytes")) as usize;
+        let snap_len = n
+            .checked_mul(24)
+            .and_then(|b| b.checked_add(AUTH_HEADER_LEN + AUTH_TAG_LEN))
+            .filter(|l| *l <= bytes.len())
+            .ok_or(Error::ReplayStore("record store tag mismatch"))?;
+        let decoded = self.decode_store(&bytes[..snap_len])?;
         if !abri_core::ct_eq(&decoded.owner_fingerprint, &self.owner) {
             return Err(Error::ReplayStore("record store belongs to another identity"));
         }
+        let mut snapshot_tag = [0u8; 32];
+        snapshot_tag.copy_from_slice(&bytes[snap_len - AUTH_TAG_LEN..snap_len]);
+        let mut next = JournalCursor {
+            verified_len: snap_len as u64,
+            snapshot_tag,
+            snapshot_gen: decoded.generation,
+            snapshot_rows: n as u64,
+            entries: 0,
+            chain: snapshot_tag,
+        };
+        // Verify the entries into a scratch cursor first; nothing is merged until the
+        // generation check passes.
+        let rows = self.verify_entries(auth, &mut next, &bytes[snap_len..])?;
+        self.check_generation(auth, next.snapshot_gen + next.entries)?;
+        self.memory.merge_bounded(decoded.rows, now)?;
+        self.memory.merge_bounded(rows, now)?;
+        auth.generation.fetch_max(next.snapshot_gen + next.entries, Ordering::AcqRel);
+        *cur = next;
+        Ok(())
+    }
+
+    /// Verifies and merges entries appended after `cur`.
+    fn apply_entries(&self, auth: &StoreAuth, cur: &mut JournalCursor, tail: &[u8], now: u64) -> Result<()> {
+        let mut next = JournalCursor { ..*cur };
+        let rows = self.verify_entries(auth, &mut next, tail)?;
+        self.check_generation(auth, next.snapshot_gen + next.entries)?;
+        self.memory.merge_bounded(rows, now)?;
+        auth.generation.fetch_max(next.snapshot_gen + next.entries, Ordering::AcqRel);
+        *cur = next;
+        Ok(())
+    }
+
+    /// Walks whole 56-byte entries, checking each chained tag. A trailing partial entry, or a
+    /// final whole entry whose tag fails, is a torn append and is left unread (not counted).
+    /// A failing entry with a verified entry after it is a forgery.
+    fn verify_entries(&self, auth: &StoreAuth, cur: &mut JournalCursor, tail: &[u8]) -> Result<Vec<([u8; 16], u64)>> {
+        let whole = tail.len() / JOURNAL_ENTRY_LEN;
+        let mut rows = Vec::with_capacity(whole.min(self.memory.capacity));
+        for (k, e) in tail.chunks_exact(JOURNAL_ENTRY_LEN).enumerate() {
+            let mut id = [0u8; 16];
+            id.copy_from_slice(&e[..16]);
+            let exp = u64::from_be_bytes(e[16..24].try_into().expect("8 bytes"));
+            let index = cur.entries + 1;
+            let want = auth.key.journal_tag(&cur.chain, index, &id, exp);
+            if !abri_core::ct_eq(&want, &e[24..]) {
+                if k + 1 == whole {
+                    break; // torn final entry
+                }
+                return Err(Error::ReplayStore("record store tag mismatch"));
+            }
+            rows.push((id, exp));
+            cur.chain = want;
+            cur.entries = index;
+            cur.verified_len += JOURNAL_ENTRY_LEN as u64;
+        }
+        Ok(rows)
+    }
+
+    /// Refuses an effective generation below this instance's floor or the checkpoint.
+    fn check_generation(&self, auth: &StoreAuth, generation: u64) -> Result<()> {
         let mut floor = auth.generation.load(Ordering::Acquire);
         if let Some(cp) = &auth.checkpoint {
             floor = floor.max(cp.load()?);
         }
-        if decoded.generation < floor {
+        if generation < floor {
             return Err(Error::ReplayStore("record store rolled back"));
         }
-        self.memory.merge_bounded(decoded.rows, now)?;
-        auth.generation.fetch_max(decoded.generation, Ordering::AcqRel);
+        Ok(())
+    }
+
+    /// Appends one chained entry after the verified bytes, cutting any torn tail first, and
+    /// makes it durable. Opens the path afresh: the caller holds the store lock and has just
+    /// verified this file, so no stale handle can survive a compaction.
+    fn append_entry(&self, auth: &StoreAuth, cur: &mut JournalCursor, id: [u8; 16], exp: u64) -> Result<()> {
+        use std::io::{Seek, SeekFrom, Write};
+        let io = |e: std::io::Error| Error::Io(e.kind().to_string());
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&self.path)
+            .map_err(io)?;
+        f.set_len(cur.verified_len).map_err(io)?;
+        f.seek(SeekFrom::Start(cur.verified_len)).map_err(io)?;
+        let index = cur.entries + 1;
+        let tag = auth.key.journal_tag(&cur.chain, index, &id, exp);
+        let mut buf = [0u8; JOURNAL_ENTRY_LEN];
+        buf[..16].copy_from_slice(&id);
+        buf[16..24].copy_from_slice(&exp.to_be_bytes());
+        buf[24..].copy_from_slice(&tag);
+        f.write_all(&buf).map_err(io)?;
+        f.sync_data().map_err(io)?;
+        cur.chain = tag;
+        cur.entries = index;
+        cur.verified_len += JOURNAL_ENTRY_LEN as u64;
+        auth.generation.fetch_max(cur.snapshot_gen + index, Ordering::AcqRel);
+        Ok(())
+    }
+
+    /// Every `COMPACT_EVERY` entries: sweeps memory and, when the file holds at least twice as
+    /// many rows as there are live identifiers, writes a new snapshot through the c-h3a `flush`
+    /// (atomic rename, next generation, checkpoint). The cursor is reset so the next read
+    /// takes the full path against the new snapshot.
+    fn maybe_compact(&self, cur: &mut JournalCursor, now: u64) -> Result<()> {
+        if cur.entries == 0 || cur.entries % COMPACT_EVERY != 0 {
+            return Ok(());
+        }
+        let mut entries = self.memory.lock();
+        self.memory.sweep_now(&mut entries, now);
+        let rows = cur.snapshot_rows + cur.entries;
+        if rows < (entries.len() as u64).saturating_mul(2) {
+            return Ok(());
+        }
+        self.flush(&entries)?;
+        drop(entries);
+        *cur = JournalCursor::default();
+        Ok(())
+    }
+
+    /// Keyed commit: lock, incremental reload, check, append, insert, checkpoint, maybe compact.
+    fn commit_keyed(&self, auth: &StoreAuth, record_id: [u8; 16], expires_at: u64, now: u64) -> Result<()> {
+        let _file_lock = self.lock_exclusive()?;
+        let mut cur = self.journal.lock().unwrap_or_else(|e| e.into_inner());
+        self.reload_keyed(auth, &mut cur)?;
+        {
+            let mut entries = self.memory.lock();
+            let prev = entries.get(&record_id).copied();
+            self.memory.commit_locked(&mut entries, record_id, expires_at, now)?;
+            if let Err(err) = self.append_entry(auth, &mut cur, record_id, expires_at) {
+                match prev {
+                    Some(p) => entries.insert(record_id, p),
+                    None => entries.remove(&record_id),
+                };
+                return Err(err);
+            }
+        }
+        if let Some(cp) = &auth.checkpoint {
+            cp.store(cur.snapshot_gen + cur.entries)?;
+        }
+        // The entry is durable: a failed compaction is retried at the next threshold and never
+        // turns a recorded commit into an error.
+        let _ = self.maybe_compact(&mut cur, now);
         Ok(())
     }
 
@@ -745,10 +1004,13 @@ impl RecordReplayStore for FileRecordReplayStore {
     }
 
     fn commit(&self, record_id: [u8; 16], expires_at: u64, now: u64) -> Result<()> {
-        self.with_lock(|entries| {
-            self.memory
-                .commit_locked(entries, record_id, expires_at, now)
-        })
+        match self.auth.as_ref() {
+            Some(auth) => self.commit_keyed(auth, record_id, expires_at, now),
+            // Legacy unkeyed store: c-m3 full rewrite, unchanged.
+            None => self.with_lock(|entries| {
+                self.memory.commit_locked(entries, record_id, expires_at, now)
+            }),
+        }
     }
 }
 
@@ -774,6 +1036,27 @@ mod tests {
         back.import_at(&s.export(), 200).unwrap(); // import skips rows expired at its clock
         assert!(back.seen(&[3; 16], 200).unwrap());
         assert!(back.import(&[9]).is_err());
+    }
+
+    /// FIX-M4: a store of live identifiers is never walked on commit (0.1.3 walked it on
+    /// every commit at `replay.rs:151`).
+    #[test]
+    fn m4_live_store_commits_without_walking_the_map() {
+        let s = MemoryRecordReplayStore::with_capacity(1 << 16);
+        for i in 0u32..50_000 {
+            let mut id = [0u8; 16];
+            id[..4].copy_from_slice(&i.to_be_bytes());
+            s.commit(id, 1_000_000, 10).unwrap();
+        }
+        assert_eq!(s.sweep_walks(), 0, "a store with nothing expired must not be walked");
+        // Once everything has expired and 1024 commits pass, exactly one walk runs.
+        for i in 0u32..1024 {
+            let mut id = [0xffu8; 16];
+            id[..4].copy_from_slice(&i.to_be_bytes());
+            s.commit(id, 3_000_000, 2_000_000).unwrap();
+        }
+        assert_eq!(s.sweep_walks(), 1);
+        assert_eq!(s.len(), 1024, "only the second loop's identifiers remain");
     }
 
     #[test]

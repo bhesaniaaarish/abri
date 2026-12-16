@@ -456,6 +456,9 @@ pub const RECORD_STORE: &str = "ABRI-RECORD-STORE-v2";
 /// Label of the derivation of a record replay store key from an identity's signing secret.
 pub const RECORD_STORE_KEY: &str = "ABRI-RECORD-STORE-KEY-v1";
 
+/// Label of the chained tag over one record replay store journal entry.
+pub const RECORD_JOURNAL: &str = "ABRI-RECORD-JOURNAL-v1";
+
 /// Every registered label, grouped as above.
 pub const ALL: &[&str] = &[
     // key establishment and key derivation
@@ -574,6 +577,7 @@ pub const ALL: &[&str] = &[
     // record replay store
     RECORD_STORE,
     RECORD_STORE_KEY,
+    RECORD_JOURNAL,
     RECORD_STORE_OWNER,
 ];
 
@@ -638,7 +642,7 @@ mod tests {
             assert!(is_well_formed(label), "{label} is malformed");
             assert!(seen.insert(*label), "{label} is registered twice");
         }
-        assert_eq!(ALL.len(), 108);
+        assert_eq!(ALL.len(), 109);
     }
 
     #[test]

@@ -868,3 +868,71 @@ fn a_store_from_another_identity_is_refused() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(lock);
 }
+
+/// FIX-M4: a keyed commit appends one 56-byte entry; compaction runs, and commits after it land
+/// in the new file; a torn tail is ignored and cut; dropping a durable entry is a rollback.
+#[test]
+fn m4_journal_appends_compacts_and_survives_a_torn_tail() {
+    const SNAP: u64 = 1 + 32 + 8 + 4 + 32;
+    const ENTRY: u64 = 56;
+    let key = RecordStoreKey::from_bytes(&[5u8; 64]);
+    let path = h3_path("m4");
+    let t = now();
+    let id = |i: u32| {
+        let mut b = [0u8; 16];
+        b[..4].copy_from_slice(&i.to_be_bytes());
+        b
+    };
+    let mut opts = h3_opts(MissingStore::Create, None);
+    opts.capacity = 1 << 14;
+    let s = FileRecordReplayStore::open_keyed(&path, key.clone(), opts.clone()).unwrap();
+
+    // Append, not rewrite: the file grows by exactly one entry per commit.
+    s.commit(id(1), t + 3_600, t).unwrap();
+    s.commit(id(2), t + 3_600, t).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), SNAP + 2 * ENTRY);
+
+    // Torn tail: 20 stray bytes are ignored by a reader and cut by the next writer.
+    let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut f, &[0xAA; 20]).unwrap();
+    drop(f);
+    let r = FileRecordReplayStore::open_keyed(&path, key.clone(), opts.clone()).unwrap();
+    assert!(r.seen(&id(2), t).unwrap());
+    s.commit(id(3), t + 3_600, t).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), SNAP + 3 * ENTRY);
+
+    // Compaction: 4093 more already-expired commits, then one live commit at the threshold.
+    for i in 10..(10 + 4092) {
+        s.commit(id(i), t - 10, t - 20).unwrap();
+    }
+    s.commit(id(9_999), t + 3_600, t).unwrap(); // entry 4096: sweep, then compact
+    let compacted = std::fs::metadata(&path).unwrap().len();
+    assert_eq!(compacted, SNAP + 4 * 24, "snapshot of the four live identifiers only");
+
+    // A commit after compaction lands in the new file (no stale append handle).
+    s.commit(id(10_000), t + 3_600, t).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), compacted + ENTRY);
+    let back = FileRecordReplayStore::open_keyed(&path, key.clone(), opts.clone()).unwrap();
+    for i in [1, 2, 3, 9_999, 10_000] {
+        assert!(back.seen(&id(i), t).unwrap(), "identifier {i} lost");
+    }
+    assert_eq!(back.commit(id(10_000), t + 3_600, t).unwrap_err(), Error::Replayed);
+
+    // Dropping a durable entry is a rollback when a checkpoint holds the generation.
+    let cp = Arc::new(H3Checkpoint::default());
+    let mut copts = opts.clone();
+    copts.checkpoint = Some(cp.clone() as Arc<dyn GenerationCheckpoint>);
+    let c = FileRecordReplayStore::open_keyed(&path, key.clone(), copts.clone()).unwrap();
+    c.commit(id(10_001), t + 3_600, t).unwrap();
+    let len = std::fs::metadata(&path).unwrap().len();
+    std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(len - ENTRY).unwrap();
+    assert_eq!(
+        FileRecordReplayStore::open_keyed(&path, key, copts).unwrap_err(),
+        Error::ReplayStore("record store rolled back")
+    );
+
+    let _ = std::fs::remove_file(&path);
+    let mut l = path.as_os_str().to_os_string();
+    l.push(".lock");
+    let _ = std::fs::remove_file(l);
+}
