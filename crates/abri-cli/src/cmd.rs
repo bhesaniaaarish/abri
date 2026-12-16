@@ -19,8 +19,9 @@ use crate::formats::{
     load_peer,
 };
 use crate::util::{
-    file_len, first_byte_of, hex, now, open_reader, open_seekable, read_input, read_input_limited,
-    read_secret_input, thousands, unhex, utc, write_file, write_output, Staged,
+    file_len, hex, not_an_envelope, now, open_classified, open_reader, read_input,
+    read_input_limited, read_limited_from, read_secret_input, thousands, unhex, utc, write_file,
+    write_output, EnvelopeKind, Staged,
 };
 
 const DAY: u64 = 86_400;
@@ -784,30 +785,48 @@ pub fn open(mut p: Parsed) -> CliResult {
         ));
     }
     engine.set_max_stream_len(max_stream);
-    // A byte envelope in a file keeps the size check before any read; everything else (a
-    // streamed envelope, or standard input) goes through the streaming open, which also accepts
-    // the byte layout.
-    let (opened, len) = if input != "-" && first_byte_of(&input) == Some(abri::ENVELOPE_VERSION) {
-        let env = read_input_limited(&input, max as u64)?;
-        let opened = engine
-            .open_with(&id, &env, aad.as_bytes(), &expect)
-            .map_err(|e| from_open("open failed", e))?;
-        write_output(&out, &opened.plaintext, true)?;
-        let len = opened.plaintext.len();
-        (opened, len)
+    // A regular file is opened once and classified by its fixed bytes (outer version and inner
+    // header version). A byte envelope keeps the size check before any read; a streamed one is
+    // streamed from the same open file; a file of neither layout is refused before any key
+    // work. Standard input and pipes are not peeked (a peek would consume them) and go through
+    // the streaming open, which also accepts the byte layout.
+    let classified = open_classified(&input)?;
+    let (opened, len) = if let Some(c) = classified {
+        match c.kind {
+            EnvelopeKind::Neither => return Err(not_an_envelope(&input)),
+            EnvelopeKind::Bytes => {
+                let env = read_limited_from(c.file, &input, max as u64)?;
+                let opened = engine
+                    .open_with(&id, &env, aad.as_bytes(), &expect)
+                    .map_err(|e| from_open("open failed", e))?;
+                write_output(&out, &opened.plaintext, true)?;
+                let len = opened.plaintext.len();
+                (opened, len)
+            }
+            EnvelopeKind::Stream => {
+                let reader = std::io::BufReader::with_capacity(1 << 20, c.file);
+                if out != "-" {
+                    // The plaintext is staged in a file without a name beside the target and
+                    // appears under the target only after every check of the stream has passed.
+                    let o = engine
+                        .open_stream_to_file(&id, reader, &out, aad.as_bytes(), &expect)
+                        .map_err(|e| from_open("open failed", e))?;
+                    (o.opened, o.plaintext_len as usize)
+                } else {
+                    // Standard output cannot be taken back: the file is read twice (verify
+                    // everything, then decrypt again and write only what was verified).
+                    let stdout = std::io::stdout();
+                    let o = engine
+                        .open_stream_with(&id, reader, stdout.lock(), aad.as_bytes(), &expect)
+                        .map_err(|e| from_open("open failed", e))?;
+                    (o.opened, o.plaintext_len as usize)
+                }
+            }
+        }
     } else if out != "-" {
-        // The plaintext is staged in a file without a name beside the target and appears under
-        // the target only after every check of the stream has passed.
+        // Standard input or a pipe, to a file: staged beside the target as above.
         let o = engine
             .open_stream_to_file(&id, open_reader(&input)?, &out, aad.as_bytes(), &expect)
-            .map_err(|e| from_open("open failed", e))?;
-        (o.opened, o.plaintext_len as usize)
-    } else if let Some(file) = open_seekable(&input) {
-        // Standard output cannot be taken back: a file input is read twice (verify everything,
-        // then decrypt again and write only what was verified).
-        let stdout = std::io::stdout();
-        let o = engine
-            .open_stream_with(&id, file, stdout.lock(), aad.as_bytes(), &expect)
             .map_err(|e| from_open("open failed", e))?;
         (o.opened, o.plaintext_len as usize)
     } else {
@@ -907,10 +926,11 @@ pub fn rewrap(mut p: Parsed) -> CliResult {
              open it and seal it again, or seal relay traffic without --stream",
         )
     };
-    if input != "-" && first_byte_of(&input) == Some(abri::STREAM_ENVELOPE_VERSION) {
-        return Err(streamed());
-    }
-    let env = read_input_limited(&input, max as u64)?;
+    let env = match open_classified(&input)? {
+        Some(c) if c.kind == EnvelopeKind::Stream => return Err(streamed()),
+        Some(c) => read_limited_from(c.file, &input, max as u64)?,
+        None => read_input_limited(&input, max as u64)?,
+    };
     if env.first() == Some(&abri::STREAM_ENVELOPE_VERSION) {
         return Err(streamed());
     }
@@ -940,18 +960,29 @@ pub fn inspect_cmd(mut p: Parsed) -> CliResult {
         .ok_or_else(|| usage("inspect needs an envelope file (or - for standard input)"))?;
     let max = max_envelope(&mut p)?;
     p.done()?;
-    let streamed = path != "-" && first_byte_of(&path) == Some(abri::STREAM_ENVELOPE_VERSION);
-    let (info, total) = if streamed {
-        // Only the head (header and wraps) is read, so any size of file is inspected at once.
-        let info = abri::inspect_stream(open_reader(&path)?)
-            .map_err(|e| from_open("not an Abri envelope", e))?;
-        let total = file_len(&path).unwrap_or(info.len as u64) as usize;
-        (info, total)
-    } else {
-        let bytes = read_input_limited(&path, max as u64)?;
-        let info = inspect(&bytes).map_err(|e| from_open("not an Abri envelope", e))?;
-        let total = info.len;
-        (info, total)
+    let classified = open_classified(&path)?;
+    let streamed = matches!(&classified, Some(c) if c.kind == EnvelopeKind::Stream);
+    let (info, total) = match classified {
+        Some(c) if c.kind == EnvelopeKind::Neither => return Err(not_an_envelope(&path)),
+        Some(c) if c.kind == EnvelopeKind::Stream => {
+            // Only the head (header and wraps) is read, so any size of file is inspected at once.
+            let total = usize::try_from(c.len).unwrap_or(usize::MAX);
+            let info = abri::inspect_stream(std::io::BufReader::with_capacity(1 << 20, c.file))
+                .map_err(|e| from_open("not an Abri envelope", e))?;
+            (info, total)
+        }
+        Some(c) => {
+            let bytes = read_limited_from(c.file, &path, max as u64)?;
+            let info = inspect(&bytes).map_err(|e| from_open("not an Abri envelope", e))?;
+            let total = info.len;
+            (info, total)
+        }
+        None => {
+            let bytes = read_input_limited(&path, max as u64)?;
+            let info = inspect(&bytes).map_err(|e| from_open("not an Abri envelope", e))?;
+            let total = info.len;
+            (info, total)
+        }
     };
     let engine = Engine::new();
     outln!(

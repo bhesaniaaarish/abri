@@ -4,7 +4,7 @@
 //! File, stream, hexadecimal and time helpers.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use abri_core::Zeroizing;
@@ -45,35 +45,48 @@ pub fn read_input(path: &str) -> CliResult<Vec<u8>> {
     read_input_limited(path, MAX_INPUT)
 }
 
+/// The refusal for an input above `limit`, with the flag that raises it.
+fn too_large(what: &str, limit: u64) -> CliError {
+    CliError::Io(format!(
+        "{what}: input is larger than the limit of {} bytes (raise it with --max-envelope-mib)",
+        thousands(usize::try_from(limit).unwrap_or(usize::MAX))
+    ))
+}
+
 /// Reads a whole file, or standard input when `path` is `-`, and refuses more than `limit`
 /// bytes. A file is measured before it is read, so an oversized file costs no memory.
 pub fn read_input_limited(path: &str, limit: u64) -> CliResult<Vec<u8>> {
-    let too_large = |what: &str| {
-        CliError::Io(format!(
-            "{what}: input is larger than the limit of {} bytes (raise it with --max-envelope-mib)",
-            thousands(usize::try_from(limit).unwrap_or(usize::MAX))
-        ))
-    };
-    let mut buf = Vec::new();
     if path == "-" {
+        let mut buf = Vec::new();
         std::io::stdin()
             .lock()
             .take(limit + 1)
             .read_to_end(&mut buf)
             .map_err(|e| io_err("standard input", &e))?;
-    } else {
-        let f = fs::File::open(path).map_err(|e| io_err(path, &e))?;
-        if let Ok(meta) = f.metadata() {
-            if meta.is_file() && meta.len() > limit {
-                return Err(too_large(path));
-            }
+        if buf.len() as u64 > limit {
+            return Err(too_large(path, limit));
         }
-        f.take(limit + 1)
-            .read_to_end(&mut buf)
-            .map_err(|e| io_err(path, &e))?;
+        return Ok(buf);
     }
+    let f = fs::File::open(path).map_err(|e| io_err(path, &e))?;
+    read_limited_from(f, path, limit)
+}
+
+/// Reads the already opened file `f` (named `path` in messages) from its current offset to the
+/// end, and refuses more than `limit` bytes. A regular file is measured before it is read, so an
+/// oversized file costs no memory; the read is capped in any case.
+pub fn read_limited_from(f: fs::File, path: &str, limit: u64) -> CliResult<Vec<u8>> {
+    if let Ok(meta) = f.metadata() {
+        if meta.is_file() && meta.len() > limit {
+            return Err(too_large(path, limit));
+        }
+    }
+    let mut buf = Vec::new();
+    f.take(limit + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| io_err(path, &e))?;
     if buf.len() as u64 > limit {
-        return Err(too_large(path));
+        return Err(too_large(path, limit));
     }
     Ok(buf)
 }
@@ -275,19 +288,6 @@ impl Drop for Staged {
     }
 }
 
-/// Opens the regular file `path` as a buffered, seekable reader; `None` for standard input, a
-/// pipe, a device or an unreadable path.
-pub fn open_seekable(path: &str) -> Option<std::io::BufReader<fs::File>> {
-    if path == "-" {
-        return None;
-    }
-    let f = fs::File::open(path).ok()?;
-    f.metadata()
-        .ok()
-        .filter(|m| m.is_file())
-        .map(|_| std::io::BufReader::with_capacity(1 << 20, f))
-}
-
 /// Opens `path` (or standard input for `-`) as a reader that is not read into memory.
 pub fn open_reader(path: &str) -> CliResult<Box<dyn Read>> {
     if path == "-" {
@@ -313,11 +313,98 @@ pub fn file_len(path: &str) -> Option<u64> {
         .map(|m| m.len())
 }
 
-/// Returns the first byte of the file `path`, or `None` when it is empty or unreadable.
-pub fn first_byte_of(path: &str) -> Option<u8> {
-    let mut f = fs::File::open(path).ok()?;
-    let mut b = [0u8; 1];
-    (f.read(&mut b).ok()? == 1).then_some(b[0])
+/// Layout of an envelope file, read from its fixed bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnvelopeKind {
+    /// Outer version [`abri::ENVELOPE_VERSION`] at offset 0 and inner header version
+    /// `RECORD_VERSION` at offset 9 (after the record and header length prefixes).
+    Bytes,
+    /// Outer version [`abri::STREAM_ENVELOPE_VERSION`] at offset 0 and inner header version
+    /// `STREAM_RECORD_VERSION` at offset 5 (after the header length prefix).
+    Stream,
+    /// Neither layout: too short, an unknown version, or an inner version that does not match.
+    Neither,
+}
+
+/// A regular file opened once, classified, and rewound to offset 0.
+pub struct Classified {
+    /// The open file, at offset 0. The caller reads it; the path is not opened again.
+    pub file: fs::File,
+    /// The layout its first bytes show.
+    pub kind: EnvelopeKind,
+    /// Its size in bytes when it was opened.
+    pub len: u64,
+}
+
+/// Number of leading bytes needed to tell the two layouts apart.
+const CLASSIFY_PREFIX: usize = 10;
+
+/// Opens the regular file `path` once and classifies it by its fixed bytes: the outer version
+/// at offset 0 and the inner header version behind the length prefixes. Neither layout has a
+/// magic; bytes 1 to 8 are length prefixes and are not compared.
+///
+/// Returns `Ok(None)` without opening anything for standard input (`-`) and for a path that is
+/// not a regular file (a pipe or a device), since peeking would consume bytes the reader
+/// needs; the caller then reads it once through the streaming path.
+///
+/// # Errors
+///
+/// An input or output error when the file cannot be opened, measured, read or rewound.
+pub fn open_classified(path: &str) -> CliResult<Option<Classified>> {
+    if path == "-" {
+        return Ok(None);
+    }
+    // `stat` first, so that a pipe or a device is never opened (and never drained) here.
+    match fs::metadata(path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Ok(None),
+        Err(e) => return Err(io_err(path, &e)),
+    }
+    let mut file = fs::File::open(path).map_err(|e| io_err(path, &e))?;
+    let meta = file.metadata().map_err(|e| io_err(path, &e))?;
+    if !meta.is_file() {
+        return Err(CliError::Io(format!(
+            "{path}: replaced by something other than a regular file while it was opened"
+        )));
+    }
+    let mut b = [0u8; CLASSIFY_PREFIX];
+    let mut n = 0;
+    while n < b.len() {
+        match file.read(&mut b[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(io_err(path, &e)),
+        }
+    }
+    file.seek(SeekFrom::Start(0))
+        .map_err(|e| io_err(path, &e))?;
+    let kind = if n >= 10
+        && b[0] == abri::ENVELOPE_VERSION
+        && b[9] == abri_envelope::record::RECORD_VERSION
+    {
+        EnvelopeKind::Bytes
+    } else if n >= 6
+        && b[0] == abri::STREAM_ENVELOPE_VERSION
+        && b[5] == abri_envelope::STREAM_RECORD_VERSION
+    {
+        EnvelopeKind::Stream
+    } else {
+        EnvelopeKind::Neither
+    };
+    Ok(Some(Classified {
+        file,
+        kind,
+        len: meta.len(),
+    }))
+}
+
+/// The refusal for a file whose first bytes match neither envelope layout.
+pub fn not_an_envelope(path: &str) -> CliError {
+    CliError::Crypto(format!(
+        "not an Abri envelope: the first bytes match neither the byte layout nor the streamed \
+         layout ({path})"
+    ))
 }
 
 #[cfg(test)]

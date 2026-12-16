@@ -2180,3 +2180,56 @@ fn concurrent_processes_open_a_single_use_record_at_most_once() {
         .count();
     assert!(opened <= 1, "one record opened {opened} times");
 }
+
+#[test]
+fn a_file_is_classified_by_its_fixed_bytes_not_its_first_byte() {
+    let t = Tmp::new("classify");
+    keygen(&t, "compact", "bob");
+    // Byte 0 says "byte envelope" (version 2) but byte 9, where the inner header version of a
+    // byte envelope sits, is not RECORD_VERSION. The file is above the 1 MiB limit.
+    let mut forged = vec![0u8; 2 * 1024 * 1024];
+    forged[0] = 2;
+    forged[9] = 0xff;
+    std::fs::write(t.p("forged.env"), &forged).unwrap();
+    let o = run(
+        &[
+            "open",
+            "--id",
+            &t.p("bob.id"),
+            "--intent",
+            "compact",
+            "--allow-first-contact",
+            "--in",
+            &t.p("forged.env"),
+            "--out",
+            &t.p("forged.out"),
+            "--max-envelope-mib",
+            "1",
+        ],
+        None,
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    // Refused as not an envelope (exit 2), not routed by its first byte into a size refusal.
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("match neither the byte layout nor the streamed layout"),
+        "{err}"
+    );
+    assert!(!err.contains("--max-envelope-mib"), "{err}");
+    assert!(!std::path::Path::new(&t.p("forged.out")).exists());
+    // Byte 0 says "streamed" (version 3) but byte 5 is not STREAM_RECORD_VERSION.
+    let mut forged = vec![0u8; 64];
+    forged[0] = 3;
+    forged[5] = 0xff;
+    std::fs::write(t.p("forged3.env"), &forged).unwrap();
+    let o = run(&["inspect", &t.p("forged3.env")], None);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("match neither the byte layout nor the streamed layout"),
+        "{err}"
+    );
+    // A file too short to carry either layout is refused the same way.
+    std::fs::write(t.p("short.env"), [2u8, 0, 0]).unwrap();
+    assert_eq!(code(&["inspect", &t.p("short.env")]), 2);
+}
