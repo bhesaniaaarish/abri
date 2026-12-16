@@ -1291,9 +1291,9 @@ fn read_password() -> CliResult<Zeroizing<Vec<u8>>> {
 fn password_params(p: &mut Parsed) -> CliResult<PasswordParams> {
     match p.opt("params")?.as_deref() {
         None | Some("default") => Ok(PasswordParams::default()),
-        Some("light") => Ok(PasswordParams::light()),
+        Some("first") => Ok(PasswordParams::rfc9106_first()),
         Some(other) => Err(usage(format!(
-            "unknown --params {other:?}; use default or light"
+            "unknown --params {other:?}; use default or first (light is below the minimum)"
         ))),
     }
 }

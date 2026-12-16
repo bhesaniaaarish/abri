@@ -35,7 +35,9 @@ use abri_sig::SignatureScheme;
 
 use crate::error::{KelError, Result};
 use crate::labels;
-use crate::types::{Cadence, ControllerId, WitnessConfig, CLOCK_TOLERANCE_SECS, DIGEST_LEN};
+use crate::types::{
+    Cadence, ControllerId, WitnessConfig, CLOCK_TOLERANCE_SECS, DIGEST_LEN, MAX_WITNESSES,
+};
 
 /// The content that witnesses cosign.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -23,6 +23,11 @@ pub const SALT_LEN: usize = 32;
 /// Largest number of component algorithms in a family list.
 pub const MAX_FAMILIES: usize = 8;
 
+/// Largest number of witnesses in a witness set, and therefore the largest number of
+/// cosignatures a checkpoint certificate can carry. Policy value: far above any practical
+/// `3f + 1`; decoders refuse larger counts before reading the elements.
+pub const MAX_WITNESSES: usize = 1024;
+
 /// Clock tolerance of an honest witness: it cosigns only a time within this many seconds of
 /// its own clock.
 pub const CLOCK_TOLERANCE_SECS: u64 = 5;
@@ -396,6 +401,9 @@ impl WitnessConfig {
     ///
     /// [`KelError::InvalidWitnessSet`] naming the rule that fails.
     pub fn validate(&self) -> Result<()> {
+        if self.keys.len() > MAX_WITNESSES {
+            return Err(KelError::InvalidWitnessSet("too many witnesses"));
+        }
         let expected = 3usize
             .checked_mul(self.f as usize)
             .and_then(|v| v.checked_add(1))
@@ -426,7 +434,10 @@ impl WitnessConfig {
         let f = d.get_u32()?;
         let max_skew_secs = d.get_u64()?;
         let n = d.get_u32()? as usize;
-        let mut keys = Vec::new();
+        if n > MAX_WITNESSES {
+            return Err(CoreError::NonCanonical("witness list too long"));
+        }
+        let mut keys = Vec::with_capacity(n);
         for _ in 0..n {
             keys.push(d.get_bytes()?.to_vec());
         }

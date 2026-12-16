@@ -16,7 +16,7 @@ rust-version.workspace = true
 readme.workspace = true
 
 [features]
-default = ["hqc"]
+default = []
 # HQC-3 and HQC-5, Candidate strands.
 hqc = ["dep:hqc-kem"]
 # Classic McEliece-6960119, an optional Watch strand.

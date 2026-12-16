@@ -203,7 +203,12 @@ pub struct Policy {
     pub(crate) grace_secs: u64,
     pub(crate) witness_required: bool,
     pub(crate) hash_based_issuers: bool,
+    /// Freshness base: genesis or renewal time, raised (never lowered) by each applied
+    /// advisory's issue time.
     pub(crate) issued_at: u64,
+    /// Issue time of the last applied advisory; 0 while `seq == 0`. Chain monotonicity is
+    /// checked against this value, not against `issued_at`.
+    pub(crate) last_adv_issued_at: u64,
     pub(crate) valid_secs: u64,
     pub(crate) seq: u64,
     pub(crate) head: [u8; 64],
@@ -244,6 +249,7 @@ impl Policy {
             witness_required: false,
             hash_based_issuers: false,
             issued_at,
+            last_adv_issued_at: 0,
             valid_secs,
             seq: 0,
             head: [0u8; 64],

@@ -15,13 +15,17 @@ description = "Canaries of break-survivable cryptography: keyless curve and SLH-
 rust-version.workspace = true
 readme.workspace = true
 
+[features]
+default = ["hqc"]
+hqc = ["abri-strands/hqc"]
+
 [lints]
 workspace = true
 
 # Versions are pinned exactly. No canary stores a usable secret.
 [dependencies]
 abri-core = { path = "../abri-core", version = "0.1.3" }
-abri-strands = { path = "../abri-strands", version = "0.1.3" }
+abri-strands = { path = "../abri-strands", version = "0.1.3", default-features = false }
 abri-sig = { path = "../abri-sig", version = "0.1.3" }
 p384 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "group-digest"] }
 p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "group-digest"] }

@@ -173,3 +173,18 @@ jobs:
         run: cargo test -p abri-cli --features mutants --offline --locked mutation_matrix
       - name: Every reference in ATTACKS-TESTED.md resolves
         run: python3 scripts/check_attacks.py
+
+  no-prerelease-hqc:
+    name: HQC release candidate is opt-out
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: hqc-kem absent from abri without default features
+        run: |
+          if cargo tree --offline --locked -p abri --no-default-features -e normal -i hqc-kem >/dev/null 2>&1; then
+            echo "hqc-kem is in the abri graph without the hqc feature"; exit 1
+          fi
+      - name: hqc-kem present in the default build
+        run: cargo tree --offline --locked -p abri -e normal -i hqc-kem
+      - name: facade builds and tests without hqc
+        run: cargo test --offline --locked -p abri-strands --no-default-features

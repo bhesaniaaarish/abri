@@ -131,7 +131,7 @@ signatures (operational composite: ML-DSA with ECDSA P-384)
   sign --id <f> --in <file|-> --out <sig|-> [--context <text>]
   verify --pub <f> --in <file|-> --sig <f> [--context <text>]
 passwords (Argon2id with a sealed pepper; the password is read from standard input)
-  password hash   --id <f> --secret <f> --pepper <f> [--params default|light]
+  password hash   --id <f> --secret <f> --pepper <f> [--params default|first]
   password verify --id <f> --secret <f> --pepper <f> (--hash <s> | --hash-file <f>)
 policy
   policy show                      states, floors and profiles

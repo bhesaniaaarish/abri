@@ -359,12 +359,27 @@ fn password_store_round_trip() {
             e,
             protector.as_ptr(),
             protector.len(),
-            ABRI_PASSWORD_LIGHT,
+            ABRI_PASSWORD_DEFAULT,
             &mut store,
             &mut sealed,
         )
     };
     assert_eq!(rc, ABRI_OK, "{}", msg());
+    // Light parameters are refused for a new store.
+    let mut weak = ptr::null_mut();
+    let mut weak_sealed = EMPTY;
+    // SAFETY: valid pointers.
+    let rc = unsafe {
+        abri_password_store_create(
+            e,
+            protector.as_ptr(),
+            protector.len(),
+            ABRI_PASSWORD_LIGHT,
+            &mut weak,
+            &mut weak_sealed,
+        )
+    };
+    assert!(rc < 0 && weak.is_null());
     let sealed = take(&mut sealed);
     let pw = b"correct horse";
     let mut hb = EMPTY;
@@ -390,8 +405,8 @@ fn password_store_round_trip() {
             )
         };
         assert_eq!(rc, ABRI_OK, "{}", msg());
-        // Light parameters are below 64 MiB, 3 passes and 4 lanes: always flagged for rehash.
-        assert_eq!(r, 1);
+        // Default parameters meet the minimum: no rehash requested.
+        assert_eq!(r, 0);
         m
     };
     assert_eq!(check(store, pw), 1);
@@ -404,7 +419,7 @@ fn password_store_round_trip() {
             vault,
             sealed.as_ptr(),
             sealed.len(),
-            ABRI_PASSWORD_LIGHT,
+            ABRI_PASSWORD_DEFAULT,
             &mut again,
         )
     };
@@ -419,7 +434,7 @@ fn password_store_round_trip() {
             thief,
             sealed.as_ptr(),
             sealed.len(),
-            ABRI_PASSWORD_LIGHT,
+            ABRI_PASSWORD_DEFAULT,
             &mut none,
         )
     };

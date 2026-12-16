@@ -148,7 +148,7 @@ The facade exposes the operational composite signature (ML-DSA-65 with ECDSA P-3
 ### password
 
 ```
-abri password hash   --id <f> --secret <f> --pepper <f> [--params default|light]
+abri password hash   --id <f> --secret <f> --pepper <f> [--params default|first]
 abri password verify --id <f> --secret <f> --pepper <f> (--hash <s> | --hash-file <f>) [--params ...]
 ```
 

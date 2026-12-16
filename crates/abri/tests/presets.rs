@@ -573,7 +573,13 @@ fn passwords_are_hashed_with_a_protected_pepper() {
     );
     // Without the vault identity nothing opens.
     let thief = Identity::generate_for(b"thief", &[Profile::Maximum]).unwrap();
-    assert!(PasswordStore::load(&engine, &thief, &[&sealed], PasswordParams::light()).is_err());
+    assert!(PasswordStore::load(
+        &engine,
+        &thief,
+        &[&sealed],
+        PasswordParams::rfc9106_second()
+    )
+    .is_err());
 
     // Rotation: old hashes verify and are flagged for rehash.
     let sealed2 = store.rotate_pepper(&engine, &protector).unwrap();
@@ -600,10 +606,16 @@ fn passwords_are_hashed_with_a_protected_pepper() {
         PasswordStore::create(&engine, &protector, PasswordParams::rfc9106_second()).unwrap();
     let v = other.verify(b"correct horse battery staple", &h).unwrap();
     assert!(!v.matches);
-    // Light parameters are below the minimum, so their hashes always ask for a rehash.
-    let (light, _) = PasswordStore::create(&engine, &protector, PasswordParams::light()).unwrap();
-    let hl = light.hash(b"pw").unwrap();
-    assert!(light.verify(b"pw", &hl).unwrap().needs_rehash);
+    // Parameters below the minimum are refused for a new store and for loading one; hashes
+    // made earlier with them still report a rehash (unit test in password.rs).
+    assert!(matches!(
+        PasswordStore::create(&engine, &protector, PasswordParams::light()),
+        Err(abri::Error::Parameters(_))
+    ));
+    assert!(matches!(
+        PasswordStore::load(&engine, &vault, &[&sealed], PasswordParams::light()),
+        Err(abri::Error::Parameters(_))
+    ));
 }
 
 // ---------------------------------------------------------------- Preset::Backups
@@ -1047,7 +1059,9 @@ fn password_store_refuses_a_first_contact_pepper() {
             abri::labels::PEPPER_AAD.as_bytes(),
         )
         .unwrap();
-    assert!(PasswordStore::load(&engine, &vault, &[&other], PasswordParams::light()).is_err());
+    assert!(
+        PasswordStore::load(&engine, &vault, &[&other], PasswordParams::rfc9106_second()).is_err()
+    );
 }
 
 /// Regression: a stream acceptor refuses a first-contact handshake unless allowed.

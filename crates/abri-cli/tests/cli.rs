@@ -486,7 +486,7 @@ fn password_hash_and_verify() {
         "--pepper",
         &t.p("pepper"),
         "--params",
-        "light",
+        "default",
     ];
     let mut hash_args = vec!["password", "hash"];
     hash_args.extend(common);

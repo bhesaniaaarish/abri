@@ -73,8 +73,9 @@ impl PasswordParams {
     }
 
     /// Small parameters (8 MiB, 1 pass, 1 lane) for tests and tools. Not for production: an
-    /// identity file refuses them, and every hash made with them reports
-    /// [`Verdict::needs_rehash`].
+    /// identity file and a password store refuse them, and every hash made with them reports
+    /// [`Verdict::needs_rehash`]. Still usable for `Identity::to_protected_bytes` round-trip
+    /// tests that expect refusal, and for direct Argon2id calls in tests.
     pub const fn light() -> Self {
         Self {
             m_cost: 8 * 1024,
@@ -104,6 +105,20 @@ impl PasswordParams {
     /// 64 MiB, 3 passes and 4 lanes.
     pub fn meets_minimum(&self) -> bool {
         self.m_cost >= MIN_MEMORY_KIB && self.t_cost >= MIN_PASSES && self.p_cost >= MIN_LANES
+    }
+
+    /// Checks parameters for a password store: within the configured sanity bounds and at
+    /// least the RFC 9106 second recommended option (64 MiB, 3 passes, 4 lanes). Unlike
+    /// [`Self::check_identity_file`] it does not apply the 1 GiB untrusted cap, so
+    /// [`Self::rfc9106_first`] is accepted.
+    pub(crate) fn check_store(&self) -> Result<()> {
+        self.check_configured()?;
+        if !self.meets_minimum() {
+            return Err(Error::Parameters(
+                "below 64 MiB, 3 passes or 4 lanes for a password store",
+            ));
+        }
+        Ok(())
     }
 
     /// Checks the parameters of an identity file: within the untrusted caps and at least the
@@ -198,13 +213,14 @@ impl PasswordStore {
     ///
     /// # Errors
     ///
-    /// Returns an error when sealing is refused or randomness is unavailable.
+    /// Returns [`Error::Parameters`] when `params` are below 64 MiB, 3 passes or 4 lanes, and
+    /// an error when sealing is refused or randomness is unavailable.
     pub fn create(
         engine: &Engine,
         protector: &PeerBundle,
         params: PasswordParams,
     ) -> Result<(Self, Vec<u8>)> {
-        params.check_configured()?;
+        params.check_store()?;
         let pepper = random_pepper(1)?;
         let sealed = seal_pepper(engine, protector, &pepper)?;
         Ok((
@@ -232,7 +248,7 @@ impl PasswordStore {
         sealed: &[&[u8]],
         params: PasswordParams,
     ) -> Result<Self> {
-        params.check_configured()?;
+        params.check_store()?;
         if sealed.is_empty() {
             return Err(Error::InvalidArgument("no sealed pepper"));
         }

@@ -22,6 +22,9 @@ path = "src/main.rs"
 doc = false
 
 [features]
+default = ["hqc"]
+# HQC-3 and HQC-5 Candidate strands; forwarded to the facade and the strand crate.
+hqc = ["abri/hqc", "abri-strands/hqc", "abri-canary/hqc"]
 # TEST-ONLY: the mutation matrix tests of `abri redteam`. Not buildable without debug assertions.
 mutants = ["abri/mutants"]
 
@@ -32,11 +35,11 @@ workspace = true
 # the two operating system calls that need unsafe code (linking an unnamed file and waiting for
 # termination signals), which the project keeps in that crate only.
 [dependencies]
-abri = { path = "../abri", version = "0.1.3" }
+abri = { path = "../abri", version = "0.1.3", default-features = false }
 abri-ffi = { path = "../abri-ffi", version = "0.1.3" }
 abri-core = { path = "../abri-core", version = "0.1.3" }
-abri-strands = { path = "../abri-strands", version = "0.1.3" }
+abri-strands = { path = "../abri-strands", version = "0.1.3", default-features = false }
 abri-sig = { path = "../abri-sig", version = "0.1.3" }
 abri-envelope = { path = "../abri-envelope", version = "0.1.3", features = ["redteam"] }
 abri-policy = { path = "../abri-policy", version = "0.1.3" }
-abri-canary = { path = "../abri-canary", version = "0.1.3" }
+abri-canary = { path = "../abri-canary", version = "0.1.3", default-features = false }

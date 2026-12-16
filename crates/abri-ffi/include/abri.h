@@ -102,7 +102,7 @@ extern "C" {
 
 /** Password parameters: RFC 9106 second recommended option (64 MiB, 3 passes, 4 lanes). */
 #define ABRI_PASSWORD_DEFAULT 0
-/** Password parameters: light (8 MiB, 1 pass, 1 lane), for tests and constrained devices. */
+/** Password parameters: light (8 MiB, 1 pass, 1 lane). Below the RFC 9106 minimum: store create and load refuse it. Kept so the value stays reserved. */
 #define ABRI_PASSWORD_LIGHT 1
 
 /**

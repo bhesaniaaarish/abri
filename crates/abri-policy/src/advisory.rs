@@ -583,7 +583,10 @@ impl Policy {
         if adv.issued_at > now.saturating_add(MAX_SKEW_SECS) {
             return Err(PolicyError::IssuedInFuture);
         }
-        if adv.issued_at < self.issued_at && self.seq > 0 {
+        // Advisory issue times are monotone along the chain. The first advisory may predate
+        // local genesis (a node deployed after the chain started); it is accepted, and the
+        // freshness update below keeps it from moving `valid_until` backwards.
+        if self.seq > 0 && adv.issued_at < self.last_adv_issued_at {
             return Err(PolicyError::IssuedBackward);
         }
         let msg = adv.signing_message();
@@ -618,7 +621,8 @@ impl Policy {
         next.record_applied(&before, adv);
         next.seq = adv.seq;
         next.head = adv.hash();
-        next.issued_at = adv.issued_at;
+        next.last_adv_issued_at = adv.issued_at;
+        next.issued_at = self.issued_at.max(adv.issued_at);
         next.valid_secs = adv.valid_secs;
         *self = next;
         Ok(())
@@ -1211,5 +1215,29 @@ pub(crate) mod tests {
         assert_eq!((p.seq(), p.head()), (3, later.hash()));
         assert!(p.withdraw_advisory(&forged.hash()).is_err());
         assert!(p.withdraw_advisory(&[9; 64]).is_err());
+    }
+
+    #[test]
+    fn early_first_advisory_does_not_backdate_freshness() {
+        // Genesis at T0 with 1000 s validity. The chain's first advisory predates genesis.
+        let mut p = base();
+        let before = p.valid_until();
+        let a1 = mk(&p, vec![], T0 - 10_000);
+        p.apply_advisory(&a1, &Q, T0).unwrap();
+        assert!(
+            p.valid_until() >= before,
+            "an advisory issued before local genesis must not shorten freshness"
+        );
+        assert_eq!(p.valid_until(), T0 + 5000);
+        // A catch-up advisory issued after a1 but still before genesis is accepted.
+        let a2 = mk(&p, vec![], T0 - 5_000);
+        p.apply_advisory(&a2, &Q, T0).unwrap();
+        assert_eq!(p.seq(), 2);
+        // Going backwards relative to the last advisory is still refused.
+        let a3 = mk(&p, vec![], T0 - 6_000);
+        assert_eq!(
+            p.apply_advisory(&a3, &Q, T0),
+            Err(PolicyError::IssuedBackward)
+        );
     }
 }

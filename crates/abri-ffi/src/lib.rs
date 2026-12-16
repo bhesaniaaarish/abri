@@ -89,7 +89,8 @@ pub const ABRI_PROFILE_NONE: c_int = -1;
 
 /// Password parameters: RFC 9106 second recommended option (64 MiB, 3 passes, 4 lanes).
 pub const ABRI_PASSWORD_DEFAULT: c_int = 0;
-/// Password parameters: light (8 MiB, 1 pass, 1 lane), for tests and constrained devices.
+/// Password parameters: light (8 MiB, 1 pass, 1 lane). Below the RFC 9106 minimum: store
+/// create and load refuse it with an argument error. Kept so the value stays reserved.
 pub const ABRI_PASSWORD_LIGHT: c_int = 1;
 
 /// Open flag: accept a first-contact wrap (one woven without a relationship secret, which anyone

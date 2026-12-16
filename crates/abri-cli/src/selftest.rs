@@ -562,7 +562,7 @@ fn password_check() -> Check {
         .install_secret("selftest-vault", secret.clone())
         .map_err(e)?;
     let protector = vault.export_public().map_err(e)?.with_secret(secret);
-    let params = PasswordParams::light();
+    let params = PasswordParams::rfc9106_second();
     let (store, sealed) = PasswordStore::create(&engine, &protector, params).map_err(e)?;
     let hash = store.hash(b"correct horse").map_err(e)?;
     ensure(hash.starts_with("$argon2id$v=19$"), "encoded hash prefix")?;
