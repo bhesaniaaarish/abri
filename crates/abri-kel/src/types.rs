@@ -595,4 +595,39 @@ mod tests {
             c
         );
     }
+
+    #[test]
+    fn witness_and_cosignature_counts_are_capped() {
+        // Decoder: an oversize count is refused as non-canonical before any element is read.
+        let mut e = Encoder::new();
+        e.put_u32(0).put_u64(0).put_u32(u32::MAX);
+        let bytes = e.finish();
+        assert_eq!(
+            abri_core::enc::decode_exact(&bytes, WitnessConfig::decode),
+            Err(CoreError::NonCanonical("witness list too long"))
+        );
+        // Checkpoint decoder: an empty body field then an oversize cosignature count.
+        let mut e = Encoder::new();
+        e.put_bytes(&[])
+            .put_u32(u32::try_from(MAX_WITNESSES + 1).unwrap());
+        let bytes = e.finish();
+        assert_eq!(
+            crate::checkpoint::Certificate::decode(&bytes),
+            Err(KelError::Core(CoreError::NonCanonical(
+                "too many cosignatures"
+            )))
+        );
+        // Validate: a set larger than the cap is refused even when it is 3f + 1.
+        let f = u32::try_from(MAX_WITNESSES / 3 + 1).unwrap();
+        let n = 3 * f as usize + 1;
+        let big = WitnessConfig {
+            f,
+            max_skew_secs: 0,
+            keys: (0..n).map(|i| (i as u64).to_be_bytes().to_vec()).collect(),
+        };
+        assert_eq!(
+            big.validate(),
+            Err(KelError::InvalidWitnessSet("too many witnesses"))
+        );
+    }
 }

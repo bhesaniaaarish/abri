@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.2.0 (16 December 2026)
+
+Hardening release from the second external audit. **Breaking:** records and streams sealed by 0.1.x do not open under 0.2.0 (the weave transcript changed, FIX-M7). Open and re-seal stored data with 0.1.3 before upgrading, and upgrade receivers before senders.
+
+Replay protection and stores
+- The file record replay store is safe across processes: commits take an OS lock on a `<path>.lock` sidecar and re-read the file (FIX-M3).
+- A keyed store (`FileRecordReplayStore::open_keyed`, `open_for_identity`) authenticates every byte, refuses a missing file unless creation is asked for, refuses rollback within a process and, with a `GenerationCheckpoint`, across restarts, binds the file to its identity and caps imports at the capacity (FIX-H3).
+- Keyed stores append a chained, authenticated 56-byte journal entry per commit instead of rewriting the file; the in-memory store walks its map only when something can have expired (FIX-M4).
+- The CLI `open` and `rewrap` take `--replay-store <file>` (`--create-replay-store` for a new one); `open` refuses a single-use intent without it. The C API adds `abri_engine_new_with_record_store`, and single-use opens are refused on other engines (FIX-H1, FIX-H6).
+- Replay retention is floored at the intent's lifetime from the open (FIX-M1).
+
+Relays and re-wraps
+- Every re-wrap runs the ingress signature and replay checks, keeps its own replay store, and bounds the fan-out (default 8 next-hop recipients) (FIX-H6).
+- A re-wrap cannot plan below the inbound profile or drop an inbound strand (FIX-M17).
+- `abri::ops::reencrypt` takes the record's intent, refuses single-use intents, and for a signed record requires the declared hop (`relay_hop_aad`) and refuses a changed intent, lowered layers or the original signer as sender (FIX-H4, FIX-H5).
+- `migrate_rewrap` no longer unmasks; `migrate_rewrap_remask` and the CLI `--remask` do (FIX-M16).
+- Not changed by design: the content signature does not cover the recipient set, so a switch can carry a signed record from one bank to another by re-wrap. Binding the set needs a relay re-attestation format and is left for a later release.
+
+Streams and records
+- Seals that need the three-layer cascade (Maximum profile, `payment-otp`) are refused on the streaming path; use byte records for them. A two-layer stream of such an intent is refused on open. `Opened::layers` reports the cascade depth (FIX-H2, FIX-L11).
+- The weave transcript length-prefixes the header core (`ABRI-KEM-v4`); the dual KAT file is now `abri-dual-v2.json` (FIX-M7).
+- The CLI classifies envelope files by their fixed bytes and opens each input once (FIX-M8).
+
+Trust anchor and policy
+- The advisory quorum never falls below the issuer floor, including after an escape; `with_weak_issuer_floor` is the explicit lab setting (FIX-H7).
+- The advisory threshold never decays on revocation; a revocation that would leave fewer issuers than the threshold is delayed like a below-floor one (FIX-M2).
+- Advisory freshness only moves forward (FIX-L15); witness and cosignature counts are capped (FIX-L14).
+
+C API
+- `ABRI_ERR_REPLAY` (-11) with the opt-in flag `ABRI_OPEN_REPORT_REPLAY`, reported only after full authentication; `ABRI_ERR_ROLLBACK` (-12) when `abri_open_fd` cannot restore its output (FIX-M12, FIX-M9).
+- `abri_open_fd` rolls a regular-file output back to its length and offset at entry, so an O_APPEND file keeps its earlier content (FIX-M9).
+- The ABI digest covers structs, constants, callback types and signatures; `ABRI_ABI_HASH` is published in abri.h and CI checks the header against the library (FIX-M13). `abri_abi_version` returns 0 for a short buffer (FIX-L13).
+- abri-ffi denies missing docs (FIX-M6).
+
+Other
+- Secrecy deadlines are never shortened by re-encryption (FIX-M15); a re-wrap keeps crypto-shred evidence (FIX-L9).
+- Password stores refuse parameters below RFC 9106 (64 MiB, 3 passes, 4 lanes); the CLI `--params light` is gone (FIX-L16).
+- Sharded per-algorithm key cache; no threads for two strands (FIX-M10, FIX-M11).
+- CLI outputs without `--force` never replace a file that appears late; temp-file and staging cleanup fixes (FIX-L2, FIX-L5, FIX-L10).
+- HQC (a release candidate) can be left out with `default-features = false` (FIX-L8).
+- Every GitHub Action is pinned by commit SHA; publishing runs only from a `v*` tag inside the protected `crates-io` environment; Miri now gates the assurance workflow (FIX-M5, FIX-L1).
+
 ## 0.1.3 (14 December 2026)
 
 Documentation only; no code change.

@@ -206,8 +206,9 @@ under an independent <code>PadSecret</code> shared by the sender and the
 final recipient; a relationship-pad record is refused with
 <code>PadNotCarriable</code>. <code>Engine::rewrap_remask</code> is the
 owner's re-wrap (key rotation, moving data to another mailbox); never
-opens Compromised strands (<code>Engine::migrate_rewrap</code> is for
-the migration orchestrator).</td>
+opens Compromised strands (<code>Engine::migrate_rewrap</code> and
+<code>Engine::migrate_rewrap_remask</code> are for the migration
+orchestrator; only the latter unmasks).</td>
 </tr>
 <tr class="even">
 <td><code>Engine::seal_stream</code>,
@@ -414,7 +415,7 @@ halves).</li>
 disagreement), FrodoKEM salted with AES, HQC, DHKEM(P-384, HKDF-SHA384)
 per RFC 9180.</li>
 <li>Weaves the shared secrets:
-<code>T = lp("ABRI-KEM-v3") || header core || for each strand lp(ss) || lp(ct) || lp(digest of the encapsulation key)</code>,
+<code>T = lp("ABRI-KEM-v4") || lp(header core) || for each strand lp(ss) || lp(ct) || lp(digest of the encapsulation key)</code>,
 <code>k1 = SHA3-256(T)</code>, <code>k2 = SHA-512/256(T)</code>, and the
 weave key pair is
 <code>KMAC256(secret.k, k1) XOR HMAC-SHA-512(secret.h, k2)</code> for
@@ -777,6 +778,26 @@ implementation of <code>RecordReplayStore</code>). The longer-lived
 <code>payment-instruction</code> intent is Default. Payment status
 notices that carry no credential use <code>payment-notice</code>
 (Compact, 1 day, first contact, unsigned, not single use).</p>
+<blockquote>
+<p>This guarantee holds for Pattern (a) and Pattern (b) only. It does
+<strong>not</strong> hold for <code>reencrypt</code>, which decrypts and
+re-seals: the payer's detached content signature covers the inbound
+record and cannot verify against the outbound one, so the outbound
+record is signed by the relay or by nobody. A relay that re-encrypts
+provides hop-by-hop authentication only, and the bank's assurance
+becomes "the switch attests", not "the payer signed".
+<code>reencrypt</code> refuses a signed inbound record unless the
+outbound associated data begins with the declared hop
+<code>abri-relay:</code> followed by the 64-byte envelope digest of the
+inbound record, <code>:</code>, and the inbound 64-byte signer key
+identifier (build it with <code>abri_ops::rewrap::relay_hop_aad</code>),
+keeps the inbound intent, does not lower the cascade layers, and does
+not name the payer as signer. The declared hop is authenticated but not
+stored in the record: the bank must be given the same bytes to open it
+and can only confirm them against its own records. It is a convention,
+not a cryptographic proof. Use Pattern (a) or (b) whenever the bank must
+verify the payer.</p>
+</blockquote>
 <h3 id="pattern-a-end-to-end-the-switch-relays-unread">Pattern (a): end
 to end, the switch relays unread</h3>
 <pre class="mermaid"><code>sequenceDiagram
@@ -910,6 +931,24 @@ time more than 300 seconds ahead of the receiver's clock
 intent's secrecy lifetime on the receiver's clock (flagged only for a
 non-strict intent); <code>Opened::sealed_at</code> is the sender's
 claim, not a trusted time.</li>
+<li>Relays and re-encryption: single-use survives a hop only when the
+record identifier does. Pattern (b) <code>rewrap</code> copies the
+header, so the bank's replay store sees the payer's identifier and a
+second delivery of the same OTP is refused. Decrypting and re-encrypting
+(<code>abri::ops::reencrypt</code>, or <code>open</code> followed by
+<code>seal</code>) mints a fresh random identifier with no link to the
+inbound one, so the bank cannot recognise a second re-encryption of the
+same OTP as a replay. <code>abri::ops::reencrypt</code> therefore takes
+the record's intent and refuses a single-use intent with
+<code>Error::InvalidArgument</code>. That check is a guard against
+mistakes: it trusts the intent the caller supplies, and a switch that
+calls <code>open</code> and <code>seal</code> itself is not checked. A
+switch that must decrypt a single-use record becomes its single-use
+receiver: it must open it through the engine with a durable record
+replay store (<code>FileRecordReplayStore</code> or a database
+<code>RecordReplayStore</code>) so each inbound record is opened at most
+once, and the outbound record is a new message whose single-use property
+holds for the next hop only.</li>
 <li>Stream mode: messages between switch and bank carry an 8-byte
 sequence number that is part of the message key derivation, and the
 receiver keeps a replay window of 128 sequence numbers (sequence numbers

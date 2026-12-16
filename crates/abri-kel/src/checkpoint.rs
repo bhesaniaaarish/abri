@@ -244,8 +244,11 @@ impl Certificate {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let (body, cosignatures) = decode_exact(bytes, |d| {
             let body = d.get_bytes()?.to_vec();
-            let n = d.get_u32()?;
-            let mut cs = Vec::new();
+            let n = d.get_u32()? as usize;
+            if n > MAX_WITNESSES {
+                return Err(CoreError::NonCanonical("too many cosignatures"));
+            }
+            let mut cs = Vec::with_capacity(n);
             for _ in 0..n {
                 cs.push(Cosignature {
                     witness: d.get_u32()?,

@@ -139,13 +139,16 @@ pub fn remove_temporary_files() -> usize {
     remove_registered(None)
 }
 
+/// One registered temporary file: its registration identifier and path.
+type Live = (u64, PathBuf);
+
 fn remove_registered(under: Option<&Path>) -> usize {
     // Take the matching names under the lock, then unlink them with the lock released, so a
     // removal that blocks on a stalled mount does not hold up registrations, renames or drops
     // in other threads.
-    let taken: Vec<(u64, PathBuf)> = {
+    let taken: Vec<Live> = {
         let mut list = live();
-        let (take, keep): (Vec<(u64, PathBuf)>, Vec<(u64, PathBuf)>) = std::mem::take(&mut *list)
+        let (take, keep): (Vec<Live>, Vec<Live>) = std::mem::take(&mut *list)
             .into_iter()
             .partition(|(_, p)| !under.is_some_and(|d| !p.starts_with(d)));
         *list = keep;

@@ -179,7 +179,7 @@ message 1,105 bytes, 0.0115 ms (Table 23)</td>
 <td>Decades of use; open formats</td>
 <td>FIPS 203 with FIPS 140-3 validated modules</td>
 <td>Standardized and widely deployed</td>
-<td>Research release 0.1.0; own envelope format; no interoperability; no
+<td>Research release 0.2.0; own envelope format; no interoperability; no
 validation</td>
 </tr>
 </tbody>
@@ -1349,12 +1349,13 @@ bytes, a 97-byte DHKEM(P-384) encapsulation and a 48-byte shared secret,
 and HQC-3 and HQC-5 public keys of 4,514 and 7,237 bytes. The record
 header is 111 bytes plus the length of the intent name, and 64 bytes
 more when the record is signed. Each wrap adds its framing (length
-prefixes, recipient identifier, first-contact flag, the 40-byte locator
-and algorithm codes): a wrap with the secret strand and an L-byte
-recipient identifier encodes to 1,367 + L bytes in Compact and 26,149 +
-L and 37,992 + L bytes in Default and Maximum. Classic McEliece-6960119,
-when enabled, adds a 194-byte ciphertext per wrap and a 1,047,319-byte
-public key per recipient key, published once.</p>
+prefixes, recipient identifier, first-contact flag, the 44-byte locator,
+the pad kind and pad epoch, and algorithm codes): a wrap with the secret
+strand and an L-byte recipient identifier encodes to 1,367 + L bytes in
+Compact and 26,149 + L and 37,992 + L bytes in Default and Maximum.
+Classic McEliece-6960119, when enabled, adds a 194-byte ciphertext per
+wrap and a 1,047,319-byte public key per recipient key, published
+once.</p>
 <p>FrodoKEM rests on plain LWE without module structure, so a
 module-structure break does not transfer, and BSI prefers it beside
 ML-KEM [8]. HQC adds a code-based family selected for standardization
@@ -1390,7 +1391,7 @@ the strands, and the epoch e of s:</p>
 wrap_core   = digest2(&quot;ABRI-ENV-WRAP-CORE-v3&quot;, header_core, prefix, be64(e))
 for i = 1..n:  (ct_i, ss_i) = Encaps_i(ek_i)
                ekd_i        = digest2(&quot;ABRI-EK-v3&quot;, ek_i)     (the recipient hashes its own key)
-T   = lp(&quot;ABRI-KEM-v3&quot;) || wrap_core
+T   = lp(&quot;ABRI-KEM-v4&quot;) || lp(wrap_core)
       || lp(ss_1) || lp(ct_1) || lp(ekd_1) || ... || lp(ss_n) || lp(ct_n) || lp(ekd_n)
 k1  = SHA3-256(T)
 k2  = SHA-512/256(T)
@@ -2317,18 +2318,21 @@ that covers it, as for a witness rotation; a reserve escape cancels
 every issuer not yet in force, and no issuer may be delegated while a
 reserve escape is pending. Revocation of an advisory issuer takes effect
 when certified only while at least three issuers (the floor,
-configurable) stay in force. A revocation that would go below the floor
-waits D certified checkpoints after the first checkpoint that covers it,
-and any escape cancels it (alert
-<code>IssuerRevocationCancelled</code>). The advisory threshold is a
-strict majority computed over the issuer set at the start of the delay
-and is not lowered by the removals, so authority-key theft can neither
-empty the issuer set, halt the fleet, nor reduce the quorum to one
-forged signature before an escape; once the delay has passed without an
-escape the set stays reduced and the threshold stays high, which halts
-policy renewal until the controller escapes and re-delegates, a denial
-of service that an escape ends and that the delay gives the controller
-time to prevent.</p>
+configurable) stay in force and at least as many issuers as the advisory
+threshold stay in force. A revocation that would break either condition
+waits D certified checkpoints after the first checkpoint that covers it
+(alert <code>IssuerRevocationDelayed</code>), and any escape cancels it
+(alert <code>IssuerRevocationCancelled</code>). The advisory threshold
+is a strict majority computed over the largest issuer set in force
+before any revocation since the last escape and is never lowered by
+removals, immediate or delayed; only an escape resets it, so a
+controller that retires issuers keeps the higher threshold until its
+next escape, so authority-key theft can neither empty the issuer set,
+halt the fleet, nor reduce the quorum to one forged signature before an
+escape; once the delay has passed without an escape the set stays
+reduced and the threshold stays high, which halts policy renewal until
+the controller escapes and re-delegates, a denial of service that an
+escape ends and that the delay gives the controller time to prevent.</p>
 <p><strong>Erratum.</strong> After an escape the new authority may log a
 certified erratum that withdraws a specific advisory head of an earlier
 generation, such as a forged Compromised certified in a thief's window;

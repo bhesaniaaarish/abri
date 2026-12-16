@@ -91,7 +91,7 @@ impl RecordStoreKey {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Random`] when the operating system cannot supply randomness.
+    /// Returns [`Error::Core`] when the operating system cannot supply randomness.
     pub fn random() -> Result<Self> {
         abri_core::KeyPair::random().map(Self).map_err(Error::from)
     }
@@ -852,7 +852,7 @@ impl FileRecordReplayStore {
     ) -> Result<Vec<([u8; 16], u64)>> {
         let whole = tail.len() / JOURNAL_ENTRY_LEN;
         let mut rows = Vec::with_capacity(whole.min(self.memory.capacity));
-        for (k, e) in tail.chunks_exact(JOURNAL_ENTRY_LEN).enumerate() {
+        for (k, e) in tail.as_chunks::<JOURNAL_ENTRY_LEN>().0.iter().enumerate() {
             let mut id = [0u8; 16];
             id.copy_from_slice(&e[..16]);
             let exp = u64::from_be_bytes(e[16..24].try_into().expect("8 bytes"));
@@ -923,7 +923,7 @@ impl FileRecordReplayStore {
     /// (atomic rename, next generation, checkpoint). The cursor is reset so the next read
     /// takes the full path against the new snapshot.
     fn maybe_compact(&self, cur: &mut JournalCursor, now: u64) -> Result<()> {
-        if cur.entries == 0 || cur.entries % COMPACT_EVERY != 0 {
+        if cur.entries == 0 || !cur.entries.is_multiple_of(COMPACT_EVERY) {
             return Ok(());
         }
         let mut entries = self.memory.lock();
