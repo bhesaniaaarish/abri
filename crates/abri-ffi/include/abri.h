@@ -207,10 +207,14 @@ typedef struct {
 /** Returns the library version as a static NUL-terminated string (never NULL, never freed). */
 const char *abri_version(void);
 
-/* Version of the exported function signatures (1). When hash_out is not NULL and hash_len >= 64,
- * writes the 64-byte digest of every exported signature (scripts/abi_hash.py prints the
- * expected value), so a caller can refuse a library built from other signatures. */
+/* Version of the C ABI (1). When hash_out is not NULL and hash_len >= 64, writes the 64-byte
+ * digest of the whole C ABI surface: the layout of every struct, every ABRI_ constant, both
+ * callback types and every exported signature (digest2("ABRI-FFI-ABI-v2", [surface]); printed by
+ * scripts/abi_hash.py --print). ABRI_ABI_HASH is that digest in hex for the surface this header
+ * declares; a caller should compare it with the bytes written here and refuse a library built
+ * from another surface. scripts/abi_hash.py --check-header checks this header against lib.rs. */
 #define ABRI_ABI_VERSION 1
+#define ABRI_ABI_HASH "7606dc3197bddcbc30639bce422f81d32bcf1e0b5deba2cf0ceba037e87060817b4035f9230671c61e2f4278e3d6b0530f2b0bee9a08739b79c0893a623ce72b"
 uint32_t abri_abi_version(uint8_t *hash_out, size_t hash_len);
 
 /**

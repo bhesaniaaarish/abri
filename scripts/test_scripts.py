@@ -13,6 +13,7 @@ sys.path.insert(0, str(HERE))
 import check_labels  # noqa: E402
 import credit_contributor as cc  # noqa: E402
 import check_workflows  # noqa: E402
+import abi_hash  # noqa: E402
 
 CONTRIBUTORS = (HERE.parent / "CONTRIBUTORS.md").read_text(encoding="utf-8")
 
@@ -125,6 +126,67 @@ class WorkflowTests(unittest.TestCase):
 
     def test_repository_workflows_are_pinned_and_gated(self):
         self.assertEqual(check_workflows.main(["check_workflows.py"]), 0)
+
+
+class AbiHashTests(unittest.TestCase):
+    """FIX-M13: the ABI digest covers struct layout, constants and callback types, and abri.h is
+    compared with lib.rs."""
+
+    SRC = abi_hash.SRC.read_text(encoding="utf-8")
+    HDR = abi_hash.HDR.read_text(encoding="utf-8")
+
+    def mutated(self, old, new, text=None):
+        text = self.SRC if text is None else text
+        self.assertEqual(text.count(old), 1, old)
+        return text.replace(old, new)
+
+    def test_the_abi_digest_covers_layout_and_constants(self):
+        base = abi_hash.digest(abi_hash.surface(self.SRC))
+        cases = {
+            "field swap in abri_buffer": (
+                "    pub ptr: *mut u8,\n    /// Number of bytes.\n    pub len: usize,\n}\n\n"
+                "/// A borrowed",
+                "    pub len: usize,\n    /// Number of bytes.\n    pub ptr: *mut u8,\n}\n\n"
+                "/// A borrowed"),
+            "c_int constant value": ("pub const ABRI_INSTALL_REPLACE: c_int = 1;",
+                                     "pub const ABRI_INSTALL_REPLACE: c_int = 7;"),
+            "array length constant": ("pub const ABRI_OPENED_TEXT_LEN: usize = 256;",
+                                      "pub const ABRI_OPENED_TEXT_LEN: usize = 512;"),
+            "callback parameter swap": ("buf: *const u8, len: usize) -> c_int>;",
+                                        "len: usize, buf: *const u8) -> c_int>;"),
+        }
+        for what, (old, new) in cases.items():
+            with self.subTest(what):
+                self.assertNotEqual(abi_hash.digest(abi_hash.surface(self.mutated(old, new))),
+                                    base)
+        # A doc comment edit inside a struct does not change the digest.
+        doc = self.mutated("/// Start of the bytes, or null for an empty buffer.",
+                           "/// Start of the bytes (null when empty).")
+        self.assertEqual(abi_hash.digest(abi_hash.surface(doc)), base)
+
+    def test_the_header_matches_the_library(self):
+        self.assertEqual(abi_hash.header_diff(self.SRC, self.HDR), [])
+
+    def test_header_drift_is_caught(self):
+        cases = {
+            "struct field order": ("    uint8_t *ptr; /**< Start of the bytes, or NULL when empty. */\n"
+                                   "    size_t len;   /**< Number of bytes. */",
+                                   "    size_t len;   /**< Number of bytes. */\n"
+                                   "    uint8_t *ptr; /**< Start of the bytes, or NULL when empty. */"),
+            "constant value": ("#define ABRI_OPENED_TEXT_LEN 256", "#define ABRI_OPENED_TEXT_LEN 255"),
+            "prototype": ("uint32_t abri_abi_version(uint8_t *hash_out, size_t hash_len);",
+                          "uint32_t abri_abi_version(uint8_t *hash_out, uint32_t hash_len);"),
+            "callback type": ("typedef int (*abri_write_fn)(void *user, const uint8_t *buf, size_t len);",
+                              "typedef int (*abri_write_fn)(void *user, uint8_t *buf, size_t len);"),
+        }
+        for what, (old, new) in cases.items():
+            with self.subTest(what):
+                self.assertNotEqual(abi_hash.header_diff(self.SRC, self.mutated(old, new, self.HDR)),
+                                    [])
+        stale = re.sub(r'#define ABRI_ABI_HASH "[0-9a-f]{128}"',
+                       '#define ABRI_ABI_HASH "' + "0" * 128 + '"', self.HDR)
+        self.assertNotEqual(stale, self.HDR)
+        self.assertNotEqual(abi_hash.header_diff(self.SRC, stale), [])
 
 
 if __name__ == "__main__":

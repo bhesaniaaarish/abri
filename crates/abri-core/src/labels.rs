@@ -126,9 +126,10 @@ pub const ENV_WRAP_CT: &str = "ABRI-ENV-WRAP-CT-v3";
 /// recipients_digest, ct_digest, wrap_prefix, be32(wrap_count), recipient_keys])`.
 pub const ENV_WRAP_AD: &str = "ABRI-ENV-WRAP-AD-v3";
 
-/// Digest of the exported C function signatures of `abri-ffi`, reported by `abri_abi_version`:
-/// `digest2(FFI_ABI, [signatures])` over the normalized signatures, one per line.
-pub const FFI_ABI: &str = "ABRI-FFI-ABI-v1";
+/// Digest of the C ABI surface of `abri-ffi`, reported by `abri_abi_version`:
+/// `digest2(FFI_ABI, [surface])` over the normalized `#[repr(C)]` structs, `ABRI_*` constants,
+/// `abri_*` callback types and exported function signatures, one per line, grouped in that order.
+pub const FFI_ABI: &str = "ABRI-FFI-ABI-v2";
 
 /// Digest that binds a wrap's recipient identifier to the encapsulation keys it is woven to,
 /// `recipient_keys = digest2(ENV_RECIPIENT_KEYS, [recipient_id, ek_1, ..., ek_n])` over the
