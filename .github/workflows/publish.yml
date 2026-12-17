@@ -73,7 +73,10 @@ jobs:
         run: |
           set -uo pipefail
           version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="abri-core"))')
-          for crate in abri-core abri-sig abri-strands abri-canary abri-envelope abri-kel abri-ops abri-policy abri abri-ffi abri-cli; do
+          # Dependency order from the manifests, so no crate is uploaded before its dependencies.
+          crates=$(cargo metadata --no-deps --format-version 1 | python3 -I scripts/publish_order.py)
+          echo "publish order: ${crates}"
+          for crate in ${crates}; do
             index="https://index.crates.io/${crate:0:2}/${crate:2:2}/${crate}"
             if curl -sf "$index" | grep -q "\"vers\":\"${version}\""; then
               echo "${crate} ${version} is already published"
