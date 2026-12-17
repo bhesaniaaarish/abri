@@ -68,13 +68,42 @@ jobs:
         run: python3 -I scripts/kat_extract.py check
 
   miri:
-    name: Miri (abri-core and abri-ffi tests)
+    name: Miri (abri-ffi boundary tests)
     runs-on: ubuntu-latest
-    # Miri interprets every instruction; the post-quantum tests are slow under it.
-    # Blocking: a Miri failure fails the assurance workflow. It runs on push to main, the
-    # weekly schedule and manual dispatch, not on every pull request, because the job can use
-    # the full hosted-runner limit of 360 minutes.
-    if: github.event_name != 'pull_request'
+    # Blocking on every push to main. Miri checks the unsafe code, which lives only in
+    # abri-ffi, through the tests that cross the C boundary without running post-quantum key
+    # generation: the ML-KEM backend probes the CPU with inline assembly, which Miri cannot
+    # execute, so tests that generate keys cannot run under it at all. Takes a few minutes.
+    timeout-minutes: 60
+    env:
+      MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-strict-provenance
+      PROPTEST_CASES: "4"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Resolve from crates.io (the vendored source replacement is for offline builds)
+        run: rm -f .cargo/config.toml
+      - name: Install nightly Rust with Miri
+        run: |
+          rustup toolchain install nightly --profile minimal --component miri,rust-src
+          cargo +nightly miri setup
+      - name: abri-ffi ABI and lint tests
+        run: cargo +nightly miri test -p abri-ffi --all-features --locked --test abi --test lint_policy
+      - name: abri-ffi buffer, error and header tests
+        run: >-
+          cargo +nightly miri test -p abri-ffi --all-features --locked --test ffi --
+          --exact version_and_empty_error buffers_are_zeroized_and_layout_matches_c
+          malformed_bundle_is_a_format_error header_matches_the_library
+      - name: abri-ffi descriptor guard test
+        run: >-
+          cargo +nightly miri test -p abri-ffi --all-features --locked --test stream_release --
+          --exact descriptor_functions_are_guarded_in_the_header
+
+  miri-core:
+    name: Miri (abri-core, weekly)
+    runs-on: ubuntu-latest
+    # abri-core has no unsafe code; Miri still checks it for undefined behaviour in its
+    # dependencies. It needs about four hours, so it runs weekly and on manual dispatch only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     timeout-minutes: 360
     env:
       MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-strict-provenance
@@ -89,8 +118,6 @@ jobs:
           cargo +nightly miri setup
       - name: abri-core
         run: cargo +nightly miri test -p abri-core --all-features --locked
-      - name: abri-ffi
-        run: cargo +nightly miri test -p abri-ffi --all-features --locked
 
   reproducible:
     name: Reproducible release build (binary and C library)

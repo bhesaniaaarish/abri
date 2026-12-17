@@ -6888,14 +6888,11 @@ rather than a panic, and three targets feed arbitrary bytes to the
 record, header and stream-trailer parsers. The dependency tree is
 checked on every change with cargo-deny (licences, advisories, bans on
 networking and foreign cryptography crates, sources limited to
-crates.io) and cargo-audit; the abri-core and abri-ffi tests run under
-Miri; and the release binary and C libraries are built twice in
+crates.io) and cargo-audit; the abri-ffi tests that cross the C boundary run under Miri on every push and the abri-core tests weekly (the ML-KEM backend detects CPU features with inline assembly, which Miri cannot execute, so tests that generate post-quantum keys cannot run under it); and the release binary and C libraries are built twice in
 different directories and compared by SHA-256, with an SPDX 2.3 software
 bill of materials generated from the lock file. No independent human
 audit has been performed yet.</p>
-<p>The fuzz targets, the advisory checks (cargo-audit and the advisory
-part of cargo-deny) and Miri run in continuous integration and were not
-run locally: locally, the five fuzz targets were only type-checked, and
+<p>The fuzz targets and the advisory checks (cargo-audit and the advisory part of cargo-deny) run in continuous integration and were not run locally; the Miri boundary tests also ran locally and passed: locally, the five fuzz targets were only type-checked, and
 the licence, ban and source checks of cargo-deny, the software bill of
 materials (SPDX 2.3, 199 packages, 572 relationships) and the
 reproducible build (two release builds in different paths, identical

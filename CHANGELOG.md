@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CI: Miri now runs the abri-ffi boundary tests on every push (a few minutes) and the abri-core tests weekly. The previous single job could not finish inside the six-hour runner limit and could never run tests that generate ML-KEM keys, because the ML-KEM backend probes the CPU with inline assembly that Miri cannot execute.
+
 ## 0.2.0 (16 December 2026)
 
 Hardening release from the second external audit. **Breaking:** records and streams sealed by 0.1.x do not open under 0.2.0 (the weave transcript changed, FIX-M7). Open and re-seal stored data with 0.1.3 before upgrading, and upgrade receivers before senders.
