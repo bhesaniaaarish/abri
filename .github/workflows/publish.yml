@@ -51,9 +51,20 @@ jobs:
         run: |
           set -euo pipefail
           manifest=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [ "v${manifest}" != "${GITHUB_REF_NAME}" ]; then
-            echo "tag ${GITHUB_REF_NAME} does not match workspace version ${manifest}" >&2
-            exit 1
+          # The release tag v<version>, or v<version>-publish.<n> for a later publish run of the
+          # same version (for example after a failed upload). Crate sources must match the
+          # release tag, which the next step checks.
+          case "${GITHUB_REF_NAME}" in
+            "v${manifest}") ;;
+            "v${manifest}-publish."[0-9]*) ;;
+            *) echo "tag ${GITHUB_REF_NAME} does not match workspace version ${manifest}" >&2; exit 1 ;;
+          esac
+          if [ "${GITHUB_REF_NAME}" != "v${manifest}" ]; then
+            git fetch --no-tags origin "refs/tags/v${manifest}:refs/tags/v${manifest}"
+            if ! git diff --quiet "v${manifest}" "${GITHUB_SHA}" -- crates Cargo.toml Cargo.lock; then
+              echo "crate sources differ from the release tag v${manifest}" >&2
+              exit 1
+            fi
           fi
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "${GITHUB_SHA}" FETCH_HEAD; then
